@@ -21,6 +21,12 @@ import (
 //go:embed payload
 var bundle embed.FS
 
+//go:embed GO-LICENSE.txt
+var goLicense string
+
+//go:embed vendor/github.com/BurntSushi/toml/COPYING
+var tomlLicense string
+
 const (
 	target  = "3.2.7"
 	plugin  = "plugins/omv"
@@ -44,7 +50,7 @@ func version() string {
 }
 
 const help = `Usage: omv install|doctor|uninstall [--project DIR | --user] [options]
-       omv version
+       omv version|licenses
 
 Default: the current project's .vibe directory. --user selects VIBE_HOME
 or ~/.vibe. No network access, dependencies, or edits to config.toml.
@@ -112,6 +118,12 @@ func run(args []string, out io.Writer) error {
 	}
 	cmd := args[0]
 	switch cmd {
+	case "licenses":
+		fmt.Fprintln(out, "Go runtime and standard library")
+		fmt.Fprintln(out, goLicense)
+		fmt.Fprintln(out, "TOML parser")
+		fmt.Fprint(out, tomlLicense)
+		return nil
 	case "version", "--version":
 		fmt.Fprintf(out, "omv %s %s (Mistral Vibe CLI %s)\n", version(), edition, target)
 		return nil
@@ -282,6 +294,14 @@ func run(args []string, out io.Writer) error {
 		}
 	}
 	same := prev != nil && prev.Version == next.Version && maps.Equal(prev.Files, next.Files) && maps.Equal(prev.Contexts, next.Contexts)
+	if same && mode == "auto" {
+		if err := checkExecutable(filepath.Join(base, runtimePath())); err != nil {
+			if cmd == "doctor" {
+				return err
+			}
+			same = false
+		}
+	}
 	if cmd == "doctor" {
 		if !same {
 			return fmt.Errorf("installed %s differs from this bundle or the current context settings. Run install to update", prev.Version)

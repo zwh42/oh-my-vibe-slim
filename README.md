@@ -10,13 +10,47 @@ OMV adds three workflows to **Mistral Vibe CLI 3.2.7**. Ask for a read-only plan
 | `/omv:deepwork Implement the migration and test rollback` | Explore, scope edits, run focused checks and review each phase. |
 | `/omv:review Check the current diff for data loss` | Trace regressions and report evidence with file references. |
 
-## Install offline
+## Linux
+
+The core installer is a static 64-bit Linux executable. Check `uname -m` on the target host. Download the matching pair on any connected machine and transfer both files together. The installer needs no network, root access, interpreter or package manager.
+
+| `uname -m` | Installer | Verify |
+| --- | --- | --- |
+| `x86_64` | [omv-linux-amd64](https://github.com/zwh42/oh-my-vibe-slim/releases/download/v1.5.0/omv-linux-amd64) | [SHA-256](https://github.com/zwh42/oh-my-vibe-slim/releases/download/v1.5.0/omv-linux-amd64.sha256) |
+| `aarch64` or `arm64` | [omv-linux-arm64](https://github.com/zwh42/oh-my-vibe-slim/releases/download/v1.5.0/omv-linux-arm64) | [SHA-256](https://github.com/zwh42/oh-my-vibe-slim/releases/download/v1.5.0/omv-linux-arm64.sha256) |
+
+From the folder containing the two files, set `PROJECT` to an existing project. Keep the installer for updates, checks and removal.
+
+```sh
+PROJECT="$HOME/Projects/my-app"
+(
+  set -e
+  case "$(uname -m)" in
+    x86_64) OMV=omv-linux-amd64 ;;
+    aarch64|arm64) OMV=omv-linux-arm64 ;;
+    *) echo "Unsupported architecture" >&2; exit 1 ;;
+  esac
+  sha256sum -c "$OMV.sha256"
+  chmod u+x "$OMV"
+  "./$OMV" install --project "$PROJECT"
+  "./$OMV" doctor --project "$PROJECT"
+  cd "$PROJECT"
+  vibe --agent omv
+)
+```
+
+- Install Mistral Vibe CLI 3.2.7 and configure a model separately. In a trusted project, check `/hooks` for `omv:context` and try `/omv:plan`. The installer does not need Vibe to run. The final command launches Vibe.
+- For a user install replace `--project "$PROJECT"` with `--user` on both commands. The destination is `$VIBE_HOME` or `~/.vibe`. To remove OMV, use `uninstall` with the same target.
+- If `doctor` reports a missing execute bit, rerun `install`. When the project is on a `noexec` mount, use a user installation on an executable filesystem or add `--mode static` to install without the adaptive hook. Run the installer itself from an executable filesystem.
+- The Linux release checks both editions on native Ubuntu 24.04 x86-64 and ARM64 runners. Installation tests use an isolated network namespace. Integration tests use the actual CLI with a local scripted provider. For the optional edition, use the matching binary in the with-packs ZIP.
+
+## Install from the offline ZIP
 
 **Choose the standalone core for normal use.** It contains all three workflows, both specialists and the adaptive context hook. It builds and runs without third-party skills. The core installer never downloads, scans for or enables companion packs. Existing Vibe skills remain available when explicitly requested.
 
 If a previous OMV installation enabled optional packs, run the core installer with `install --with none` to remove only OMV-managed copies. The installer stops before changing files if you omit that choice. To retain those packs, upgrade with the separate `with-packs` edition. Both editions preserve model and context choices.
 
-Download **oh-my-vibe-slim-1.4.0-offline.zip** and its **.sha256** file from Releases. GitHub's auto-generated source archives omit the executables. Transfer both files to the target machine. On macOS run `shasum -a 256 -c oh-my-vibe-slim-1.4.0-offline.zip.sha256` before extracting. On Linux use `sha256sum -c`. On Windows compare `Get-FileHash` with the checksum. The extracted archive also includes per-file SHA256SUMS.
+Download **oh-my-vibe-slim-1.5.0-offline.zip** and its **.sha256** file from Releases. GitHub's auto-generated source archives omit the executables. Transfer both files to the target machine. On macOS run `shasum -a 256 -c oh-my-vibe-slim-1.5.0-offline.zip.sha256` before extracting. On Linux use `sha256sum -c`. On Windows compare `Get-FileHash` with the checksum. The extracted archive also includes per-file SHA256SUMS.
 
 | Platform | Apple Silicon or ARM64 | Intel or AMD x64 |
 | --- | --- | --- |
@@ -45,7 +79,7 @@ Start a **new session** in a trusted project. Check `/plugins` for `omv` and typ
 
 Already using other skills? Keep them in place. In a trusted project, Vibe can resolve a leading slash command and additional slash mentions in the same prompt. Use **exact names shown by your Vibe session**, separated by spaces. For example, if your session lists the native pstack plugin and a local Ponytail skill, try `/omv:deepwork /pstack:tdd /ponytail Fix the empty-filter regression`. Bare `/tdd` might be another author's skill. OMV never rewrites shared skill folders or requires the optional packs.
 
-**Optional offline adaptations.** Only if you want the nine extra commands below, download `oh-my-vibe-slim-1.4.0-with-packs-offline.zip` and its checksum. Use the installer from that archive in place of the core executable. Check the edition with `"$OMV" version`. Select the same installation target as before.
+**Optional offline adaptations.** Only if you want the nine extra commands below, download `oh-my-vibe-slim-1.5.0-with-packs-offline.zip` and its checksum. Use the installer from that archive in place of the core executable. Check the edition with `"$OMV" version`. Select the same installation target as before.
 
 ```sh
 "$OMV" install --project "$PROJECT" --with all
@@ -69,7 +103,7 @@ Start a fresh session. Each line below is an independent example.
 
 - In the optional edition, `--with pstack,matt` selects exactly two packs, `--with all` selects three, and `--with none` removes the extras. Omitting the flag preserves your selection on upgrade. `doctor` lists the installed OMV commands.
 - All nine companion skills require explicit invocation. Use one TDD method per task. To end Ponytail mode, say “stop ponytail”. OMV keeps one coordinator and passes relevant constraints to workers. The parent handles tests. Read-only scopes still apply. A skill cannot grant approval or add a missing host feature.
-- These are selected Markdown adaptations with namespaced commands and local references. They do not include upstream installers, network services, platform-specific agents or session hooks. The optional archive bundles the MIT notices and exact revisions for [pstack](https://github.com/zwh42/oh-my-vibe-slim/blob/v1.4.0/extras/pstack/licenses/pstack.txt), [Matt Pocock](https://github.com/zwh42/oh-my-vibe-slim/blob/v1.4.0/extras/matt/licenses/matt.txt) and [Ponytail](https://github.com/zwh42/oh-my-vibe-slim/blob/v1.4.0/extras/ponytail/licenses/ponytail.txt). Existing external skills may have their own prerequisites.
+- These are selected Markdown adaptations with namespaced commands and local references. They do not include upstream installers, network services, platform-specific agents or session hooks. The optional archive bundles the MIT notices and exact revisions for [pstack](https://github.com/zwh42/oh-my-vibe-slim/blob/v1.5.0/extras/pstack/licenses/pstack.txt), [Matt Pocock](https://github.com/zwh42/oh-my-vibe-slim/blob/v1.5.0/extras/matt/licenses/matt.txt) and [Ponytail](https://github.com/zwh42/oh-my-vibe-slim/blob/v1.5.0/extras/ponytail/licenses/ponytail.txt). Existing external skills may have their own prerequisites.
 
 ### Manual installation
 
@@ -130,11 +164,11 @@ From a source checkout use Go 1.24+ and Python 3.12+ with the vendored Go TOML p
 go test ./...
 go vet ./...
 python3 scripts/release.py
-python3 tests/offline.py dist/oh-my-vibe-slim-1.4.0-offline.zip
+python3 tests/offline.py dist/oh-my-vibe-slim-1.5.0-offline.zip
 go build -o dist/omv .
 python3 tests/integration.py
 ```
 
 The default build and release commands work without the `extras/` directory. For the optional edition use `go test -tags packs ./...` and `python3 scripts/release.py --with-packs`. To test that edition with Vibe, pass its binary path followed by `--with-packs` to `tests/integration.py`.
 
-The installer includes the Go runtime. See [Go license](GO-LICENSE.txt) and [TOML license](vendor/github.com/BurntSushi/toml/COPYING). The offline ZIP includes both license texts.
+The installer includes the Go runtime. Run `omv licenses` to display the bundled runtime and parser notices. See [Go license](GO-LICENSE.txt) and [TOML license](vendor/github.com/BurntSushi/toml/COPYING). The offline ZIP includes both license texts.

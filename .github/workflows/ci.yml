@@ -7,7 +7,7 @@ on:
 permissions:
   contents: read
 jobs:
-  verify:
+  build:
     strategy:
       fail-fast: false
       matrix:
@@ -34,32 +34,47 @@ jobs:
           if [ "${{ matrix.edition }}" = with-packs ]; then export GOFLAGS=-tags=packs; fi
           go vet ./...
           go test -race -cover ./...
-      - name: Build and check the offline archive
-        run: |
-          python scripts/release.py ${{ matrix.edition == 'with-packs' && '--with-packs' || '' }}
-          python tests/offline.py dist/*-offline.zip
-      - name: Check packaged installer with Vibe CLI and a local scripted provider
-        run: |
-          python -m pip install --disable-pip-version-check mistral-vibe==3.2.7
-          unzip -q dist/*-offline.zip -d dist
-          python tests/integration.py dist/*-offline/bin/omv-linux-amd64 ${{ matrix.edition == 'with-packs' && '--with-packs' || '' }}
+      - name: Build offline distribution
+        run: python scripts/release.py ${{ matrix.edition == 'with-packs' && '--with-packs' || '' }}
       - name: Check release version
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
           version="$(python -c 'import json; print(json.load(open("payload/plugins/omv/plugin.json"))["version"])')"
           test "$GITHUB_REF_NAME" = "v$version"
       - uses: actions/upload-artifact@v4
-        if: startsWith(github.ref, 'refs/tags/v')
         with:
           name: offline-${{ matrix.edition }}
           path: |
             dist/*-offline.zip
             dist/*-offline.zip.sha256
+            dist/omv-linux-*
           if-no-files-found: error
           retention-days: 7
+  linux:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        edition: [core, with-packs]
+        arch: [amd64, arm64]
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+      - uses: actions/download-artifact@v4
+        with:
+          name: offline-${{ matrix.edition }}
+          path: dist
+      - name: Check native static binary, offline installation and Vibe CLI
+        run: bash tests/linux.sh "${{ matrix.arch }}" "${{ matrix.edition }}"
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: verify
+    needs: linux
     permissions:
       contents: write
     runs-on: ubuntu-latest
@@ -73,14 +88,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          sha256sum -c -- *-offline.zip.sha256
+          sha256sum -c -- *.sha256
           cat > notes.md <<'NOTES'
-          **Recommended** — download `oh-my-vibe-slim-1.4.0-offline.zip` and its checksum. This standalone core includes planning, implementation, review and adaptive context. No companion skills are bundled or required. Both editions include six native installers and English and Chinese documentation.
+          **Linux** — run `uname -m`. Choose `omv-linux-amd64` for x86_64 or `omv-linux-arm64` for aarch64. Download the matching `.sha256` too. Verify with `sha256sum -c`, then run `chmod u+x` on the binary. The core installer runs offline without root access, an archive utility or third-party skills. Both architectures have native Linux integration tests.
 
-          Already using other Vibe skills? Invoke them explicitly with OMV. Only the optional `with-packs-offline.zip` edition embeds offline adaptations. Use that installer to keep previously selected packs, or use `install --with none` to migrate to core and remove OMV-managed packs.
+          For other platforms and the bilingual guide, download the core offline ZIP. Only the separate with-packs ZIP includes optional skill adaptations. Mistral Vibe CLI 3.2.7 and the model are separate.
 
-          推荐下载 `oh-my-vibe-slim-1.4.0-offline.zip` 和校验文件。独立核心版不包含也不依赖其他技能。需要保留旧版 OMV 适配包时选用 `with-packs` 扩展版。切换至核心版可显式使用 `install --with none` 移除 OMV 管理的适配包。用户自行安装的技能不受影响。
+          Linux 可直接下载对应架构的独立安装器和校验文件。x86_64 选 `omv-linux-amd64`，aarch64 选 `omv-linux-arm64`。校验后赋予执行权限即可离线安装，不需要 root 权限或第三方技能。完整离线 ZIP 含中英文指南，扩展版 ZIP 另含可选技能包。
           NOTES
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "Oh My Vibe Slim $GITHUB_REF_NAME" --notes-file notes.md \
-            -- *-offline.zip *-offline.zip.sha256
+            -- *-offline.zip *-offline.zip.sha256 omv-linux-*

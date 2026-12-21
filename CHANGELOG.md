@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.0 · 2026-12-21
+
+- Publish self-contained Linux x86-64 and ARM64 core installers with individual SHA-256 checksums. The binaries match the offline ZIP and include runtime and parser license notices.
+- Run both editions on native Ubuntu 24.04 x86-64 and ARM64 before publishing. Verify static linking, offline installation, shell hook execution and Mistral Vibe CLI 3.2.7 integration.
+- Detect non-executable adaptive helpers before activation. Report permission issues in `doctor` and restore lost execute bits when reinstalling. Document user and static installations for projects on noexec mounts in English and Chinese.
+
 ## 1.4.0 · 2026-12-21
 
 - Ship a standalone core. Planning, implementation, review and per-turn budgets work without third-party skills. Core builds and release packaging work with the entire `extras/` directory absent.

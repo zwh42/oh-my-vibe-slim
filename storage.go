@@ -203,6 +203,11 @@ func replace(base string, only bool, files map[string][]byte, rename renameFunc)
 		if err := os.WriteFile(path, data, mode); err != nil {
 			return err
 		}
+		if name == runtimePath() {
+			if err := checkExecutable(path); err != nil {
+				return err
+			}
+		}
 	}
 	transfer := func(from, to string) error {
 		if err := os.MkdirAll(filepath.Dir(to), 0700); err != nil {

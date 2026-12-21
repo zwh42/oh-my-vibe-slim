@@ -1,10 +1,10 @@
 # Adaptive context in Oh My Vibe Slim
 
-OMV 1.4.0 adjusts the amount of work handed to agents at the start of each turn. The default mode is `auto`. It works offline with Mistral Vibe CLI 3.2.7. Vibe handles conversation compaction and the provider's actual input limit.
+OMV 1.5.0 adjusts the amount of work handed to agents at the start of each turn. The default mode is `auto`. It works offline with Mistral Vibe CLI 3.2.7. Vibe handles conversation compaction and the provider's actual input limit.
 
 ## Start here
 
-The standalone core handles all adaptive behavior without companion skills. Download the [offline release](https://github.com/zwh42/oh-my-vibe-slim/releases/latest), verify the checksum and extract it. From the extracted directory, choose the [binary for your platform](../README.md#install-offline). This example uses Apple Silicon.
+The standalone core handles all adaptive behavior without companion skills. Linux users can [install the single executable](../README.md#linux). For the cross-platform ZIP, download the [offline release](https://github.com/zwh42/oh-my-vibe-slim/releases/latest), verify the checksum and extract it. From the extracted directory, choose the [binary for your platform](../README.md#install-from-the-offline-zip). This example uses Apple Silicon.
 
 ```sh
 OMV="$PWD/bin/omv-darwin-arm64"

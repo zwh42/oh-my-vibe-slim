@@ -110,3 +110,14 @@ with tempfile.TemporaryDirectory(dir=dist) as scratch:
 checksum = f"{sha(archive.read_bytes())}  {archive.name}\n"
 (dist / (archive.name + ".sha256")).write_text(checksum, encoding="ascii")
 print(checksum.strip())
+
+# The standalone Linux downloads are the exact core bytes checked inside the ZIP.
+if not with_packs:
+    for arch in ("amd64", "arm64"):
+        program = dist / f"omv-linux-{arch}"
+        data = files["bin/" + program.name]
+        program.write_bytes(data)
+        program.chmod(0o755)
+        checksum = f"{sha(data)}  {program.name}\n"
+        program.with_suffix(".sha256").write_text(checksum, encoding="ascii")
+        print(checksum.strip())

@@ -82,7 +82,7 @@ def run(archive):
         exe = base / ("omv" + suffix)
         exe.write_bytes(data)
         exe.chmod(0o700)
-        project = base / "offline project"
+        project = base / "user's offline project"
         project.mkdir()
         env = {"PATH": str(base / "empty"), "HOME": str(base), "VIBE_HOME": str(base / "user")}
         if "SystemRoot" in os.environ:
@@ -112,8 +112,11 @@ def run(archive):
         verify(hooks["hooks"][0]["type"] == "pre_agent", "Vibe plugin hook declared")
 
         def adaptive():
+            command = [str(runtime), "context-hook"]
+            if system == "linux":
+                command = ["/bin/sh", "-c", hooks["hooks"][0]["command"]]
             result = subprocess.run(
-                [*prefix, str(runtime), "context-hook"],
+                [*prefix, *command],
                 cwd=plugin,
                 env=env,
                 input=json.dumps(
@@ -130,6 +133,48 @@ def run(archive):
                 timeout=15,
             )
             return json.loads(result.stdout)["hook_specific_output"]["additional_context"]
+
+        if system == "linux":
+            runtime.chmod(0o600)
+            try:
+                omv("doctor")
+            except subprocess.CalledProcessError as e:
+                verify("cannot execute" in e.stderr, "doctor diagnoses missing execute permission")
+            else:
+                raise RuntimeError("doctor ignored missing execute permission")
+            omv("install")
+            omv("doctor")
+            verify(os.access(runtime, os.X_OK), "reinstall repairs execute permission")
+            omv("install", "--user")
+            omv("doctor", "--user")
+            omv("uninstall", "--user")
+            verify(
+                not any(p.is_file() for p in (base / "user").rglob("*")),
+                "Linux user install and clean removal",
+            )
+            if Path("/dev/shm").is_dir() and os.access("/dev/shm", os.W_OK):
+                with tempfile.TemporaryDirectory(dir="/dev/shm") as shm:
+                    probe = Path(shm) / "probe"
+                    probe.write_bytes(b"")
+                    probe.chmod(0o700)
+                    if not os.access(probe, os.X_OK):
+                        try:
+                            omv("install", "--project", shm)
+                        except subprocess.CalledProcessError as e:
+                            verify(
+                                "noexec" in e.stderr
+                                and not (Path(shm) / ".vibe/plugins/omv").exists(),
+                                "noexec mount rejected before activation",
+                            )
+                        else:
+                            raise RuntimeError("noexec mount accepted an executable hook")
+                        omv("install", "--project", shm, "--mode", "static")
+                        omv("doctor", "--project", shm)
+                        omv("uninstall", "--project", shm)
+                        verify(
+                            not any((Path(shm) / ".vibe").rglob("omv-runtime")),
+                            "static mode works on noexec mounts",
+                        )
 
         cfg = root / "config.toml"
         for n, tier in [(256000, "256K"), (1048576, "1M+"), (64000, "<128K")]:
@@ -195,7 +240,8 @@ def run(archive):
             )
         omv("uninstall")
         verify(
-            not any(p.is_file() for p in root.rglob("*")) and not (base / "user").exists(),
+            not any(p.is_file() for p in root.rglob("*"))
+            and not any(p.is_file() for p in (base / "user").rglob("*")),
             "clean removal without user config changes",
         )
         if prefix:
