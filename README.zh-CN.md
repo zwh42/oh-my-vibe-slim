@@ -21,6 +21,14 @@
 
 `/omv:auto` 在静态安装中也能使用。安装参数 `--mode auto` 控制上下文预算。上述工作步骤由技能指令引导。OMV 不另存会话或自动执行恢复动作。若只想由主代理处理，可在请求里加上「不调用子代理」。
 
+### 仅显式调用的 Swarm 模式
+
+在消息开头输入 `/omv:swarm` 并写明任务，例如 `/omv:swarm 分别检查分页和筛选条件，合并审查结论，不改代码`。仅对本次请求生效。普通对话和 `/omv:auto` 不会选择此模式。仅讨论命令时，可用反引号包住命令名。
+
+主代理将独立问题分给只读代理，核实证据、解决分歧后统一交付。用户授权修改时也只允许一个写入者。预算只容纳一个读者时依次调查，宿主禁止委派时由主代理本地处理。无需额外模型或服务。
+
+自动模式的钩子核对本轮用户输入的第一个词。钩子未确认时，技能要求跳过 Swarm。静态模式与手动复制安装仅靠技能指令检查命令位置。执行效果仍受模型和 Vibe 权限限制。
+
 ## 停用、恢复或卸载
 
 退出正在使用 OMV 的会话，在项目根目录用原安装器执行所需的一条命令。`$OMV` 是安装器路径。用户级安装加 `--user`，指定项目用 `--project DIR`，各操作均可加 `--dry-run` 预览。
@@ -91,12 +99,12 @@ PROJECT="$HOME/Projects/my-app"
 
 如果旧版本启用过 OMV 适配包，使用核心版执行 `install --with none` 可移除 OMV 管理的适配副本，保留模型、上下文配置和自行安装的外部技能。省略此参数时核心版会在改动前停止。如需保留适配包，请用下方的扩展版升级。
 
-请下载 `oh-my-vibe-slim-1.7.0-offline.zip` 及配套的 `.sha256` 文件，传到目标机。GitHub 自动生成的源码压缩包不含安装器。macOS 可在解压前运行以下命令。Linux 可使用 `sha256sum -c`，Windows 可用 `Get-FileHash` 对照校验值。
+请下载 `oh-my-vibe-slim-1.7.1-offline.zip` 及配套的 `.sha256` 文件，传到目标机。GitHub 自动生成的源码压缩包不含安装器。macOS 可在解压前运行以下命令。Linux 可使用 `sha256sum -c`，Windows 可用 `Get-FileHash` 对照校验值。
 
 ```sh
-shasum -a 256 -c oh-my-vibe-slim-1.7.0-offline.zip.sha256
-unzip oh-my-vibe-slim-1.7.0-offline.zip
-cd oh-my-vibe-slim-1.7.0-offline
+shasum -a 256 -c oh-my-vibe-slim-1.7.1-offline.zip.sha256
+unzip oh-my-vibe-slim-1.7.1-offline.zip
+cd oh-my-vibe-slim-1.7.1-offline
 ```
 
 | 系统 | Apple 芯片或 ARM64 | Intel 或 AMD x64 |
@@ -120,7 +128,7 @@ Windows PowerShell 示例为 `./bin/omv-windows-amd64.exe install --project C:\w
 
 在已信任的项目里开启新会话，用 `/plugins` 确认已加载 `omv`，输入 `/omv:` 查看命令。默认安装到当前目录的 `.vibe/`。需要为当前用户安装时，每条命令都用 `--user` 替代 `--project DIR`，优先读取 `VIBE_HOME`，默认使用 `~/.vibe`。
 
-**离线范围**。核心版安装器内嵌 8 个核心文件，扩展版额外内嵌可选适配包。安装不联网，无需运行时、包管理器、MCP 服务或密钥。Vibe CLI、推理服务与模型权重单独准备。如需断网运行模型，请在 Vibe 中配置支持工具调用的本地模型，并检查宿主的网络设置。插件不会替宿主禁用网络。
+**离线范围**。核心版安装器内嵌 9 个核心文件，扩展版额外内嵌可选适配包。安装不联网，无需运行时、包管理器、MCP 服务或密钥。Vibe CLI、推理服务与模型权重单独准备。如需断网运行模型，请在 Vibe 中配置支持工具调用的本地模型，并检查宿主的网络设置。插件不会替宿主禁用网络。
 
 ## 配合其他技能使用
 
@@ -136,7 +144,7 @@ Windows PowerShell 示例为 `./bin/omv-windows-amd64.exe install --project C:\w
 
 外部技能由用户自行安装。部分入口还会引用其他技能、文件或专用工具，例如 `grill-me` 需要 `grilling`。缺少必需条件时应说明并暂停相应步骤。核心版和下方的精选扩展包都不包含完整的第三方工具链。
 
-**仅当需要下表中的九个额外命令时**，下载扩展版 `oh-my-vibe-slim-1.7.0-with-packs-offline.zip` 及校验文件。将 `OMV` 指向扩展版压缩包中的安装器。运行 `"$OMV" version` 可查看版本类型。安装目标与上次相同。
+**仅当需要下表中的九个额外命令时**，下载扩展版 `oh-my-vibe-slim-1.7.1-with-packs-offline.zip` 及校验文件。将 `OMV` 指向扩展版压缩包中的安装器。运行 `"$OMV" version` 可查看版本类型。安装目标与上次相同。
 
 ```sh
 "$OMV" install --project "$PROJECT" --with all
@@ -191,7 +199,7 @@ vibe --agent omv
 ```
 
 - 可用 `install --context 256k --context oracle=128k` 限制工作窗口，已知的更小模型上限优先。K 和 M 按十进制计算，也可以传入 `262144` 等精确值。`--context oracle=auto` 只清除一个角色的上限。`doctor` 预览本地基础档，运行时以实际会话为准。
-- 自动模式在插件内安装独立程序和 `pre_agent` 钩子。钩子收到 Vibe 提供的事件，按需读取本机配置和本轮或父会话的 `listing-summary.json`。不保存用户输入，不读取会话日志正文，不联网。普通主代理仅在显式使用 OMV 核心工作流时收到预算。无法读取会话信息时退回本地配置，钩子不可用时使用 128K 文本预案。
+- 自动模式在插件内安装独立程序和 `pre_agent` 钩子。1.7.1 将启动超时上限调至 10 秒。升级请用新版安装器对原目标运行 `install`，然后开启新会话。钩子收到 Vibe 提供的事件，按需读取本机配置和本轮或父会话的 `listing-summary.json`。不保存用户输入，不读取会话日志正文，不联网。普通主代理仅在显式使用 OMV 核心工作流时收到预算。无法读取会话信息时退回本地配置，钩子不可用时使用 128K 文本预案。
 - macOS 和 Linux 上的钩子会引用本机程序的绝对路径。请勿把机器相关文件提交到共享仓库。项目移动后重新运行安装器。若只允许文本插件，可用 `install --mode static`，该模式在安装时固定预算，保留 1.2 的按别名压缩策略。手动复制文件时使用 128K 档。
 
 ## 模型与维护

@@ -62,7 +62,7 @@ func TestLifecycle(t *testing.T) {
 	execute(t, dir, "install", "--mode", "static")
 	execute(t, dir, "doctor")
 	want, err := render(false, nil)
-	if err != nil || len(want) != 8 {
+	if err != nil || len(want) != 9 {
 		t.Fatal(err, len(want))
 	}
 	for name, expected := range want {

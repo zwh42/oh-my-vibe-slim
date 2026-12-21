@@ -66,7 +66,7 @@ def exercise(home, project, manage, invoke, check, with_packs):
         check(included == names, f"explicit skill composition {names[0]} (loaded {included})")
         if "omv:auto" in names:
             check(
-                "OMV turn budget" in user and "EXTERNAL(auto)" not in user,
+                "OMV turn budget (" in user and "EXTERNAL(auto)" not in user,
                 "namespaced auto keeps its budget without activating the unrelated /auto",
             )
         for name in names:
@@ -79,7 +79,7 @@ def exercise(home, project, manage, invoke, check, with_packs):
                 raise RuntimeError(f"Wrong body for {name}")
         if not with_packs:
             check(
-                "OMV turn budget" in user and not (skills / "matt-tdd").exists(),
+                "OMV turn budget (" in user and not (skills / "matt-tdd").exists(),
                 "standalone OMV composes with an explicit external skill without adapters",
             )
             continue

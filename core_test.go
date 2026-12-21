@@ -17,7 +17,7 @@ func TestStandaloneCore(t *testing.T) {
 	missing(t, filepath.Join(dir, ".vibe"))
 	execute(t, dir, "install")
 	out := execute(t, dir, "doctor")
-	if strings.Count(strings.Split(out, "Try ")[0], "/omv:") != 4 || !strings.Contains(out, "Installed commands: /omv:auto ") {
+	if strings.Count(strings.Split(out, "Try ")[0], "/omv:") != 5 || !strings.Contains(out, "Installed commands: /omv:auto ") {
 		t.Fatal(out)
 	}
 	files, err := render(false, nil)

@@ -21,6 +21,14 @@ Each line is a separate request. The model chooses a workflow. Questions, plans 
 
 The task command `/omv:auto` also works in static installations. The separate installer option `--mode auto` controls context budgets. These workflows are instructions to the model. OMV keeps no separate conversation store and never replays actions automatically. To work entirely in the primary agent, add “Do this without subagents.”
 
+### Explicit Swarm mode
+
+Start a message with `/omv:swarm` followed by one task. For example, `/omv:swarm Review pagination and filter handling independently. Do not edit files.` The command applies only to that request. Ordinary chat and `/omv:auto` never select this mode. Write the command in backticks when discussing it.
+
+The coordinator assigns independent questions to readers, reconciles evidence and checks the result. Only one writer may work on an authorized edit. With one reader slot, investigations run in sequence. If delegation is unavailable, the coordinator works locally. No extra model or service is required.
+
+The adaptive hook checks the first token of the current user prompt. Without its confirmation, the skill directs the agent to skip Swarm. Static and manual installs use the same first-token rule in the skill instructions alone. Model behavior remains subject to Vibe permissions.
+
 ## Disable, enable or uninstall
 
 Close sessions using OMV. From the project root run the command you need with the original installer. Set `$OMV` to its path. Add `--user` for a user install or `--project DIR` for another project. Add `--dry-run` to preview any action.
@@ -93,7 +101,7 @@ PROJECT="$HOME/Projects/my-app"
 
 If a previous OMV installation enabled optional packs, run the core installer with `install --with none` to remove only OMV-managed copies. The installer stops before changing files if you omit that choice. To retain those packs, upgrade with the separate `with-packs` edition. Both editions preserve model and context choices.
 
-Download **oh-my-vibe-slim-1.7.0-offline.zip** and its **.sha256** file from Releases. GitHub's auto-generated source archives omit the executables. Transfer both files to the target machine. On macOS run `shasum -a 256 -c oh-my-vibe-slim-1.7.0-offline.zip.sha256` before extracting. On Linux use `sha256sum -c`. On Windows compare `Get-FileHash` with the checksum. The extracted archive also includes per-file SHA256SUMS.
+Download **oh-my-vibe-slim-1.7.1-offline.zip** and its **.sha256** file from Releases. GitHub's auto-generated source archives omit the executables. Transfer both files to the target machine. On macOS run `shasum -a 256 -c oh-my-vibe-slim-1.7.1-offline.zip.sha256` before extracting. On Linux use `sha256sum -c`. On Windows compare `Get-FileHash` with the checksum. The extracted archive also includes per-file SHA256SUMS.
 
 | Platform | Apple Silicon or ARM64 | Intel or AMD x64 |
 | --- | --- | --- |
@@ -116,7 +124,7 @@ On Windows, for example, run `./bin/omv-windows-amd64.exe install --project C:\w
 
 Start a **new session** in a trusted project. Check `/plugins` for `omv` and type `/omv:` to list workflows. Vibe can load the skills without selecting the primary agent. The default installation target is the current project's `.vibe/`. For a user installation, use `--user` instead of `--project DIR` on every command. It respects `VIBE_HOME`, falling back to `~/.vibe`.
 
-**Offline scope.** Core executables embed the eight core files. The optional edition also embeds the companion packs. Each executable works by itself. No downloads, background services, package managers, Go, Python, Node, external MCP servers or API keys are required to install. Vibe itself, model weights and inference services are separate. For offline inference, configure an existing local model with tool calling in Vibe and check the host's network settings. OMV does not enforce host network isolation.
+**Offline scope.** Core executables embed the nine core files. The optional edition also embeds the companion packs. Each executable works by itself. No downloads, background services, package managers, Go, Python, Node, external MCP servers or API keys are required to install. Vibe itself, model weights and inference services are separate. For offline inference, configure an existing local model with tool calling in Vibe and check the host's network settings. OMV does not enforce host network isolation.
 
 ## Combine skills
 
@@ -132,7 +140,7 @@ If listed as `/pstack:poteto-mode` or `/superpowers:test-driven-development`, us
 
 Install external skills separately. Some require supporting skills, files or host-specific tools. For example, `grill-me` needs `grilling`. Report missing prerequisites and pause dependent steps. Neither edition bundles the full third-party toolchains.
 
-**Optional offline adaptations.** Only if you want the nine extra commands below, download `oh-my-vibe-slim-1.7.0-with-packs-offline.zip` and its checksum. Use the installer from that archive in place of the core executable. Check the edition with `"$OMV" version`. Select the same installation target as before.
+**Optional offline adaptations.** Only if you want the nine extra commands below, download `oh-my-vibe-slim-1.7.1-with-packs-offline.zip` and its checksum. Use the installer from that archive in place of the core executable. Check the edition with `"$OMV" version`. Select the same installation target as before.
 
 ```sh
 "$OMV" install --project "$PROJECT" --with all
@@ -184,7 +192,7 @@ From the project root, use the following command once to upgrade an older instal
 vibe --agent omv
 ```
 
-For optional caps use `install --context 256k --context oracle=128k`. Auto mode includes a local helper executable. Keep the generated files local and rerun the installer if you move the project. For a text-only installation use `install --mode static`. Static mode freezes budgets at install time and retains the 1.2 per-alias compaction settings. Manual file copies use the 128K fallback.
+For optional caps use `install --context 256k --context oracle=128k`. Auto mode includes a local helper executable. Upgrading to 1.7.1 extends the launch deadline to 10 seconds. Run the updated installer on the original target and start a fresh session. Keep the generated files local and rerun the installer if you move the project. For a text-only installation use `install --mode static`. Static mode freezes budgets at install time and retains the 1.2 per-alias compaction settings. Manual file copies use the 128K fallback.
 
 ## Models and maintenance
 
@@ -219,7 +227,7 @@ From a source checkout use Go 1.24+ and Python 3.12+ with the vendored Go TOML p
 go test ./...
 go vet ./...
 python3 scripts/release.py
-python3 tests/offline.py dist/oh-my-vibe-slim-1.7.0-offline.zip
+python3 tests/offline.py dist/oh-my-vibe-slim-1.7.1-offline.zip
 go build -o dist/omv .
 python3 tests/integration.py
 ```

@@ -52,6 +52,8 @@ Example for a project using the session model and automatic budgets.
 
 Report the verified path, edition, commands, resolved budgets and remaining caveats. For a full install start a new session in the project with `vibe --agent omv`. For plugin-only use the existing primary agent. Check `/plugins`, `/hooks` in auto mode, and `/omv:auto Explain the test entry point without editing` when session testing is authorized. `doctor` only verifies local files. Never claim a live model test from its output.
 
+The recommended entry remains `/omv:auto`. Only run `/omv:swarm` when the user explicitly starts a request with it. Never enable it during setup or verification. Reinstall on the same target and start a new session to pick up the 10-second hook deadline.
+
 ## Disable, enable and uninstall
 
 Use the original installer with the requested command `disable`, `enable` or `uninstall` and the same target `--project DIR` or `--user`. Preview with `--dry-run`. Stop for a preview-only request. Otherwise check the target and repeat without that flag. Use `doctor` after a toggle. Uninstall works while disabled. Enable before upgrading. Preserve local changes and report any conflict path.

@@ -52,11 +52,13 @@ func addRuntime(files map[string][]byte, base string, p policy) error {
 		command = "'" + strings.ReplaceAll(path, "'", "'\\''") + "' context-hook"
 	}
 	quoted, _ := json.Marshal(command)
+	// Vibe's deadline includes OS launch checks before the helper reaches
+	// main. Allow a slow first launch and let the turn continue on timeout.
 	files[hookPath] = []byte(fmt.Sprintf(`[[hooks]]
 name = "context"
 type = "pre_agent"
 command = %s
-timeout = 3
+timeout = 10
 strict = false
 description = "Adjust OMV handoffs using local model and session metadata."
 `, quoted))
@@ -64,13 +66,24 @@ description = "Adjust OMV handoffs using local model and session metadata."
 }
 
 type turn struct {
-	Event   string `json:"hook_event_name"`
-	Session string `json:"session_id"`
-	Parent  string `json:"parent_session_id"`
-	Dir     string `json:"transcript_path"`
-	CWD     string `json:"cwd"`
-	Agent   string `json:"agent_name"`
-	Prompt  string `json:"prompt"`
+	Event     string `json:"hook_event_name"`
+	InputKind string `json:"input_kind"`
+	Session   string `json:"session_id"`
+	Parent    string `json:"parent_session_id"`
+	Dir       string `json:"transcript_path"`
+	CWD       string `json:"cwd"`
+	Agent     string `json:"agent_name"`
+	Prompt    string `json:"prompt"`
+}
+
+// Vibe also expands slash tokens in prose. Check the raw user turn, never
+// skill contents, history, a child brief or a context-triggered turn.
+func (t turn) explicitSwarm() bool {
+	if t.Parent != "" || t.InputKind != "user" {
+		return false
+	}
+	words := strings.Fields(t.Prompt)
+	return len(words) > 0 && words[0] == "/omv:swarm"
 }
 
 func (t turn) role() string {
@@ -85,6 +98,9 @@ func (t turn) role() string {
 	// An explicit core skill may run under another primary agent.
 	if t.Parent == "" && strings.Contains(t.Prompt, "omv:") {
 		words := strings.Fields(t.Prompt)
+		if t.explicitSwarm() {
+			return "omv"
+		}
 		for _, name := range []string{"auto", "plan", "review", "deepwork"} {
 			if slices.Contains(words, "/omv:"+name) || strings.Contains(t.Prompt, `<skill_content name="omv:`+name+`"`) {
 				return "omv"
@@ -223,6 +239,9 @@ func turnBudget(t turn, p policy) string {
 		roles[r] = b
 	}
 	line := strings.Replace(budgetLine(role, roles), "OMV budget", "OMV turn budget", 1)
+	if role == "omv" && t.explicitSwarm() {
+		line += " OMV verified the leading /omv:swarm command for this turn only. Use it only with its supplied skill."
+	}
 	// Leave a copyable checkpoint before compaction without persisting session data.
 	if role == "omv" && used >= main.window/2 {
 		line += " For unfinished work, leave a short handoff in chat now: scope, decisions, paths, evidence by ID, pending effects and next check. On resume recheck files and writer status before acting."

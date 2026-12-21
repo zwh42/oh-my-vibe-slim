@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.7.1 · 2026-12-21
+
+- Add manual-only `/omv:swarm` for independent investigations and a single verified result. Start the request with the command. Automatic routing stays unchanged.
+- Allow up to 10 seconds for the adaptive context hook. A slow OS launch check could exhaust the previous three-second deadline and leave the first turn without its computed budget. Rerun the updated installer and open a fresh session to apply the change.
+
 ## 1.7.0 · 2026-12-21
 
 - Disable and enable a managed installation offline without changing user settings. Remove active or disabled copies and the empty directories created during installation. Warn about another scope.

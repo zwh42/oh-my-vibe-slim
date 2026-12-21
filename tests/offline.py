@@ -79,7 +79,7 @@ def run(archive):
             )
         payload = {p[8:]: z.read(prefix + p) for p in entries if p.startswith("payload/")}
         verify(
-            len(payload) == 8
+            len(payload) == 9
             and all((ROOT / "payload" / name).read_bytes() == b for name, b in payload.items()),
             "portable payload matches source",
         )
@@ -150,7 +150,17 @@ def run(archive):
         runtime = plugin / ("omv-runtime" + suffix)
         verify(runtime.read_bytes() == data, "installed hook is self-contained")
         hooks = tomllib.loads((plugin / "ai.mistral.vibe/hooks.toml").read_text())
-        verify(hooks["hooks"][0]["type"] == "pre_agent", "Vibe plugin hook declared")
+        hook = hooks["hooks"][0]
+        verify(
+            hook["type"] == "pre_agent" and hook["timeout"] == 10 and not hook["strict"],
+            "context hook allows a slow first launch and fails open",
+        )
+        swarm = plugin / "skills/swarm/SKILL.md"
+        verify(
+            "disable-model-invocation: true" in swarm.read_text()
+            and "separate confirmation from the OMV context hook" in swarm.read_text(),
+            "adaptive Swarm requires manual invocation and hook confirmation",
+        )
 
         def adaptive():
             command = [str(runtime), "context-hook"]
@@ -241,9 +251,15 @@ def run(archive):
         omv("doctor")
         auto = (plugin / "skills/auto/SKILL.md").read_text()
         verify(
-            "1M+ tier" in auto
+            "1M+ tier" in auto and "omv:swarm" not in auto
             and all("omv:" + name in auto for name in ("plan", "deepwork", "review")),
-            "static auto includes the selected budget and all workflow names",
+            "static auto routes only to the three regular workflows",
+        )
+        verify(
+            "disable-model-invocation: true" in swarm.read_text()
+            and "first token" in swarm.read_text() and "1M+ tier" in swarm.read_text()
+            and "separate confirmation" not in swarm.read_text(),
+            "static Swarm stays manual without requiring a hook",
         )
         primary = root / "agents/omv.toml"
         verify(
@@ -259,7 +275,7 @@ def run(archive):
             "offline model selection",
         )
         plugin = root / "plugins/omv"
-        verify(len(list(plugin.rglob("SKILL.md"))) == 4, "packs are opt-in")
+        verify(len(list(plugin.rglob("SKILL.md"))) == 5, "packs are opt-in")
         if with_packs:
             omv("install", "--mode", "auto", "--with", "all")
             omv("doctor")
@@ -269,7 +285,7 @@ def run(archive):
                 "all optional skills, references and licenses installed from the binary",
             )
             verify(
-                len(list(plugin.rglob("SKILL.md"))) == 13, "four core and nine companion skills"
+                len(list(plugin.rglob("SKILL.md"))) == 14, "five core and nine companion skills"
             )
             omv("disable")
             omv("enable")
@@ -280,7 +296,7 @@ def run(archive):
             )
             omv("install", "--with", "none")
             verify(
-                len(list(plugin.rglob("SKILL.md"))) == 4 and "local/review" in oracle.read_text(),
+                len(list(plugin.rglob("SKILL.md"))) == 5 and "local/review" in oracle.read_text(),
                 "removing optional packs preserves core and model choices",
             )
         else:
@@ -288,9 +304,9 @@ def run(archive):
             omv("doctor")
             verify(
                 sorted(p.parent.name for p in plugin.rglob("SKILL.md"))
-                == ["auto", "deepwork", "plan", "review"]
+                == ["auto", "deepwork", "plan", "review", "swarm"]
                 and not (plugin / "licenses").exists(),
-                "core upgrade and runtime require only the four built-in commands",
+                "core upgrade and runtime require only the five built-in commands",
             )
         omv("uninstall")
         verify(

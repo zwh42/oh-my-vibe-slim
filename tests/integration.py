@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import tomllib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from uuid import uuid4
@@ -15,6 +16,9 @@ import compatibility
 ROOT = Path(__file__).resolve().parents[1]
 BINARY = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else ROOT / "dist/omv"
 WITH_PACKS = "--with-packs" in sys.argv[2:]
+SWARM_TASK = "/omv:swarm Parent test"
+SWARM_CONFIRMATION = "OMV verified the leading /omv:swarm"
+SWARM_BODY = '<skill_content name="omv:swarm">'
 PROGRAM = """
 async function main() {
   const {configs} = await tools.agents.list_configs({});
@@ -43,6 +47,49 @@ def call(name, /, **args):
     return {"tool_calls": [dict(index=0, id=uuid4().hex[:9], type="function", function=fn)]}
 
 
+def user_context(messages):
+    return str(next(m["content"] for m in reversed(messages) if m["role"] == "user"))
+
+
+def check_parent_budget(messages):
+    context = user_context(messages)
+    if "OMV turn budget (" not in context:
+        raise RuntimeError(
+            "Missing pre_agent budget. Check omv:context for a timeout or launch failure."
+        )
+    if "OMV turn budget (256K tier)" not in context:
+        raise RuntimeError("Unexpected parent budget tier, expected 256K")
+    if "omv:oracle use 1024/512" not in context:
+        raise RuntimeError("Missing smaller Oracle handoff, expected 1024/512")
+
+
+def check_cold_start(project, invoke, check):
+    # Delay the real helper in a disposable install. Keep the generated timeout
+    # for the first run, then force a timeout to exercise the non-strict fallback.
+    path = project / ".vibe/plugins/omv/ai.mistral.vibe/hooks.toml"
+    original = path.read_bytes()
+    hook = tomllib.loads(original.decode())["hooks"][0]
+    slow = original.replace(b'command = "', b'command = "sleep 4 && ', 1)
+    forced = slow.replace(f'timeout = {hook["timeout"]}'.encode(), b"timeout = 1", 1)
+    if slow == original or forced == slow:
+        raise RuntimeError("Could not prepare slow hook fixture")
+    try:
+        path.write_bytes(slow)
+        calls = invoke("OMV_WINDOW_FIXTURE cold start")
+        check_parent_budget(calls[0])
+        print("PASS delayed first hook supplies parent and Oracle budgets")
+
+        path.write_bytes(forced)
+        calls = invoke("OMV_WINDOW_FIXTURE timeout")
+        check(
+            "OMV turn budget (" not in user_context(calls[0])
+            and "OMV budget (128K tier)" in str(calls[0][0]),
+            "timed-out hook leaves the static fallback and the turn completes",
+        )
+    finally:
+        path.write_bytes(original)
+
+
 def overlap(role):
     # The first mock HTTP request must still be pending when the other arrives.
     ready[role].set()
@@ -54,6 +101,10 @@ def overlap(role):
 def reply(messages):
     system = str(messages[0]["content"])
     results = [str(m.get("content")) for m in messages if m["role"] == "tool"]
+    if "OMV_TRY_IMPLICIT" in user_context(messages):
+        if not results:
+            return call("skill", name="omv:swarm")
+        return {"content": "END_OF_FIXTURE"}
     # Script the model's selection. Vibe must resolve the exact skill and
     # return its body without loading the other branches or an external skill.
     for name in ("plan", "review", "deepwork"):
@@ -91,6 +142,9 @@ def reply(messages):
     if len(results) < 3:
         return call("skill", name=["omv:plan", "omv:review", "omv:deepwork"][len(results)])
     if len(results) == 3:
+        user = user_context(messages)
+        if SWARM_BODY not in user or SWARM_CONFIRMATION not in user:
+            return {"content": "END_OF_FIXTURE"}
         return call("run_typescript", code=PROGRAM)
     return {"content": "END_OF_FIXTURE"}
 
@@ -185,7 +239,7 @@ max_context_length = 1048576
     manage("doctor")
 
     def invoke(prompt, *options):
-        export = ["--output-dir", str(tmp / "export")] if prompt == "Parent test" else []
+        export = ["--output-dir", str(tmp / "export")] if prompt == SWARM_TASK else []
         start = len(requests)
         proc = subprocess.run(
             [
@@ -209,7 +263,7 @@ max_context_length = 1048576
             print(proc.stderr, file=sys.stderr)
         return [messages for _, messages in requests[start:]]
 
-    invoke("Parent test")
+    invoke(SWARM_TASK)
     parent = [m for _, m in requests if "You coordinate Oh My Vibe Slim" in str(m[0])]
     reviewer = [(model, m) for model, m in requests if "You are the OMV reviewer" in str(m[0])]
     writer = [(model, m) for model, m in requests if "You are the OMV implementer" in str(m[0])]
@@ -220,6 +274,13 @@ max_context_length = 1048576
         print("PASS", message)
 
     check(parent and "omv:deepwork" in str(parent[0][0]), "omv agent and skill discovery")
+    check(
+        user_context(parent[0]).count(SWARM_BODY) == 1
+        and SWARM_CONFIRMATION in user_context(parent[0])
+        and "Run Swarm only for this explicit user invocation" in user_context(parent[0])
+        and "omv:swarm" not in str(parent[0][0]),
+        "explicit Swarm loads once without advertising it to the model",
+    )
     outputs = [m["content"] for m in parent[-1] if m["role"] == "tool"]
     check(
         len(outputs) == 4
@@ -238,15 +299,10 @@ max_context_length = 1048576
             f"{alias} keeps its provider, window and native compaction",
         )
 
-    def user_context(messages):
-        return str(next(m["content"] for m in reversed(messages) if m["role"] == "user"))
-
-    lead = user_context(parent[0])
+    check_parent_budget(parent[0])
     check(
-        "256K tier" in lead
-        and "omv:oracle use 1024/512" in lead
-        and all("latest OMV turn budget" in body for body in outputs[:3]),
-        "adaptive 256K parent and core skills use the smaller Oracle handoff",
+        all("latest OMV turn budget" in body for body in outputs[:3]),
+        "core skills defer to the current turn budget",
     )
     review = user_context(reviewer[0][1])
     write = user_context(writer[0][1])
@@ -257,6 +313,8 @@ max_context_length = 1048576
         and "within 1024 tokens" in write,
         "specialists receive separate turn budgets",
     )
+    if os.name == "posix":
+        check_cold_start(project, invoke, check)
     saved = (project / ".vibe/.omv-slim.json").read_bytes()
     for alias, tier, readers in [("wide", "1M+", 4), ("review", "128K", 1)]:
         switched = invoke("OMV_WINDOW_FIXTURE", "--model", alias)
@@ -270,7 +328,7 @@ max_context_length = 1048576
     for prefix, expected in [("", False), ("/omv:plan ", True)]:
         result = invoke(prefix + "OMV_WINDOW_FIXTURE", "--agent", "default")
         check(
-            ("OMV turn budget" in user_context(result[0])) == expected,
+            ("OMV turn budget (" in user_context(result[0])) == expected,
             "another primary agent only receives a budget for explicit OMV workflows",
         )
     session = str(uuid4())
@@ -319,13 +377,24 @@ max_context_length = 1048576
         and "EXPLORE_RETURN" in notifications,
         "all three results reached the parent",
     )
+    for prefix in ("Discuss omv:swarm", "/omv:auto Review the change"):
+        calls = invoke(prefix + " OMV_TRY_IMPLICIT")
+        denied = [m["content"] for m in calls[-1] if m["role"] == "tool"]
+        check(
+            "omv:swarm" not in str(calls[0][0])
+            and SWARM_BODY not in str(calls)
+            and SWARM_CONFIRMATION not in str(calls)
+            and len(denied) == 1
+            and "not available" in denied[0],
+            f"Swarm stays unavailable to the skill tool for {prefix}",
+        )
 
     # Confirm independence before introducing any external fixtures.
     skill_names = sorted(
         path.parent.name for path in (project / ".vibe/plugins/omv").rglob("SKILL.md")
     )
     check(
-        skill_names == ["auto", "deepwork", "plan", "review"]
+        skill_names == ["auto", "deepwork", "plan", "review", "swarm"]
         and not list((home / ".vibe/plugins").glob("*/plugin.json"))
         and not list((home / ".agents/skills").glob("*/SKILL.md"))
         and not any(
@@ -338,13 +407,13 @@ max_context_length = 1048576
     manage("doctor")
     paused = invoke("OMV_WINDOW_FIXTURE paused", "--agent", "default")
     check(
-        "omv:deepwork" not in str(paused[0]) and "OMV turn budget" not in str(paused[0]),
+        "omv:deepwork" not in str(paused[0]) and "OMV turn budget (" not in str(paused[0]),
         "fresh Vibe session no longer discovers disabled OMV",
     )
     manage("enable")
     restored = invoke("OMV_WINDOW_FIXTURE restored")
     check(
-        "omv:deepwork" in str(restored[0]) and "OMV turn budget" in user_context(restored[0]),
+        "omv:deepwork" in str(restored[0]) and "OMV turn budget (" in user_context(restored[0]),
         "fresh Vibe session restores OMV primary, skills and context hook",
     )
     config = vh / "config.toml"
@@ -352,10 +421,16 @@ max_context_length = 1048576
     config.write_text('disabled_plugins = ["omv"]\n' + original)
     filtered = invoke("OMV_WINDOW_FIXTURE filtered", "--agent", "default")
     check(
-        "omv:deepwork" not in str(filtered[0]) and "OMV turn budget" not in str(filtered[0]),
+        "omv:deepwork" not in str(filtered[0]) and "OMV turn budget (" not in str(filtered[0]),
         "host-disabled plugin stays absent despite installed files",
     )
     config.write_text('enable_subagents = false\n' + original)
+    limited = invoke("/omv:swarm OMV_WINDOW_FIXTURE no delegation")
+    check(
+        "unavailable delegation" in user_context(limited[0])
+        and len(limited) == 1,
+        "Swarm includes its local fallback with host delegation disabled",
+    )
     solo = invoke("/omv:auto OMV_SELECT_plan")
     check(
         "Stay read-only" in str(solo[-1]) and "Only the parent uses MCP" in str(solo[-1]),
@@ -365,6 +440,26 @@ max_context_length = 1048576
     # All roles inherit the session model under the default primary agent.
     manage("uninstall")
     manage("install", "--plugin-only")
+    session = str(uuid4())
+    mention = invoke("Explain /omv:swarm OMV_WINDOW_FIXTURE", "--agent", "default")
+    check(
+        SWARM_CONFIRMATION not in user_context(mention[0])
+        and "OMV turn budget (" not in user_context(mention[0]),
+        "inline slash mention does not confirm Swarm even if Vibe expands the skill",
+    )
+    explicit = invoke(
+        "/omv:swarm OMV_WINDOW_FIXTURE inspect", "--agent", "default", "--session-id", session
+    )
+    following = invoke("OMV_WINDOW_FIXTURE next", "--resume", session)
+    check(
+        SWARM_BODY in user_context(explicit[0])
+        and SWARM_CONFIRMATION in user_context(explicit[0])
+        and SWARM_CONFIRMATION not in user_context(following[0])
+        and "OMV turn budget (" in user_context(explicit[0])
+        and SWARM_BODY not in user_context(following[0])
+        and "OMV turn budget (" not in user_context(following[0]),
+        "plugin-only Swarm does not inject the skill or budget into the next turn",
+    )
     for name, marker in [
         ("plan", "Stay read-only"),
         ("review", "Keep this review read-only"),
@@ -377,7 +472,7 @@ max_context_length = 1048576
         check(
             user.count("<skill_content ") == 1
             and '<skill_content name="omv:auto"' in user
-            and "OMV turn budget" in user
+            and "OMV turn budget (" in user
             and "omv:" + name in user
             and len(outputs) == (4 if name == "deepwork" else 1)
             and marker in outputs[0]

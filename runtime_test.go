@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/BurntSushi/toml"
 )
 
 func TestAdaptiveInstall(t *testing.T) {
@@ -18,8 +20,24 @@ func TestAdaptiveInstall(t *testing.T) {
 	refuse(t, dir, "install", "--mode", "bad")
 	execute(t, dir, "install", "--model", "oracle=review")
 	h := read(t, filepath.Join(base, hookPath))
-	if !strings.Contains(h, `type = "pre_agent"`) || !strings.Contains(h, "context-hook") {
-		t.Fatal(h)
+	var manifest struct {
+		Hooks []struct {
+			Type    string
+			Command string
+			Timeout int
+			Strict  bool
+		} `toml:"hooks"`
+	}
+	if _, err := toml.Decode(h, &manifest); err != nil {
+		t.Fatal(err)
+	}
+	if len(manifest.Hooks) != 1 {
+		t.Fatalf("expected one context hook, got %s", h)
+	}
+	hook := manifest.Hooks[0]
+	if hook.Type != "pre_agent" || !strings.Contains(hook.Command, "context-hook") ||
+		hook.Timeout != 10 || hook.Strict {
+		t.Fatalf("expected a non-strict context hook with a 10s deadline, got %s", h)
 	}
 	agent := filepath.Join(base, primary)
 	if strings.Contains(read(t, agent), "auto_compact_threshold") {
@@ -149,10 +167,12 @@ func TestHookScope(t *testing.T) {
 		{"omv", "private", true}, {"omv:oracle", "private", true}, {"other", "private", false},
 		{"main", "/omv:plan private", true}, {"main", `<skill_content name="omv:review">`, true},
 		{"main", "/omv:auto private", true}, {"main", `<skill_content name="omv:auto">`, true},
-		{"main", "/omv:automate private", false}, {"main", "/auto private", false},
+		{"main", "/omv:swarm audit", true}, {"main", `<skill_content name="omv:swarm">`, false},
+		{"main", "omv:swarm", false}, {"main", "/omv:swarms audit", false},
+		{"main", "explain `/omv:swarm`", false}, {"main", "/omv:automate private", false}, {"main", "/auto private", false},
 		{"main", "/omv:planet private", false}, {"main", "/omv:optional private", false}, {"explore", "private", false},
 	} {
-		event := turn{Event: "pre_agent", CWD: dir, Agent: tc.agent, Prompt: tc.prompt}
+		event := turn{Event: "pre_agent", InputKind: "user", CWD: dir, Agent: tc.agent, Prompt: tc.prompt}
 		data, _ := json.Marshal(event)
 		var output bytes.Buffer
 		hook(bytes.NewReader(data), &output)
@@ -180,6 +200,32 @@ func TestHookIgnoresUnrelatedProject(t *testing.T) {
 		got := turnBudget(turn{Event: "pre_agent", CWD: dir, Agent: "omv"}, policy{Project: project})
 		if !strings.Contains(got, "(<128K tier)") {
 			t.Fatal(got)
+		}
+	}
+}
+
+func TestExplicitSwarm(t *testing.T) {
+	project := t.TempDir()
+	for _, tc := range []struct {
+		prompt, parent, kind string
+		want                 bool
+	}{
+		{"/omv:swarm inspect", "", "user", true},
+		{"  /omv:swarm\n审查", "", "user", true},
+		{"/omv:swarmish", "", "user", false},
+		{"omv:swarm", "", "user", false},
+		{"explain /omv:swarm", "", "user", false},
+		{"/omv:auto /omv:swarm", "", "user", false},
+		{"/omv:swarm inspect", "parent", "user", false},
+		{"/omv:swarm inspect", "", "context", false},
+		{"/omv:swarm inspect", "", "", false},
+		{"continue", "", "user", false},
+	} {
+		for _, agent := range []string{"omv", "default"} {
+			event := turn{Agent: agent, Event: "pre_agent", CWD: project, InputKind: tc.kind, Prompt: tc.prompt, Parent: tc.parent}
+			if got := strings.Contains(turnBudget(event, policy{}), "OMV verified the leading /omv:swarm"); got != tc.want {
+				t.Errorf("%s: confirmation for %+v = %v", agent, tc, got)
+			}
 		}
 	}
 }

@@ -229,6 +229,9 @@ func configure(files map[string][]byte, base string, user, only bool, models ali
 		line := budgetLine(role, roles)
 		if mode == "auto" {
 			line = "Use the latest OMV turn budget when supplied. Otherwise use this fallback. " + string(before)
+			if path == plugin+"/skills/swarm/SKILL.md" {
+				line = "Also require a separate confirmation from the OMV context hook on this turn. Without it, do not start Swarm.\n\n" + line
+			}
 		}
 		files[path] = bytes.Replace(data, before, []byte(line), 1)
 	}

@@ -1,6 +1,6 @@
 # Adaptive context in Oh My Vibe Slim
 
-OMV 1.7.0 adjusts the amount of work handed to agents at the start of each turn. The default mode is `auto`. The minimum supported version is Mistral Vibe CLI 3.2.7. Vibe handles conversation compaction and the provider's actual input limit.
+OMV 1.7.1 adjusts the amount of work handed to agents at the start of each turn. The default mode is `auto`. The minimum supported version is Mistral Vibe CLI 3.2.7. Vibe handles conversation compaction and the provider's actual input limit.
 
 ## Start here
 
@@ -25,7 +25,7 @@ In a trusted project, open `/hooks` and look for `omv:context`. Try `/omv:auto E
 
 ## What changes during a session
 
-A [Vibe pre_agent hook](https://docs.mistral.ai/vibe/code/cli/hooks) runs before the model sees a turn. For the OMV primary agent, Fixer and Oracle it adds short, numeric instructions. When using another primary agent, OMV adds them only for an explicit `/omv:auto`, `/omv:plan`, `/omv:deepwork` or `/omv:review` request. You can keep using your existing skills, including pstack, Matt Pocock and Ponytail.
+A [Vibe pre_agent hook](https://docs.mistral.ai/vibe/code/cli/hooks) runs before the model sees a turn. For the OMV primary agent, Fixer and Oracle it adds short, numeric instructions. When using another primary agent, OMV adds them only for an explicit `/omv:auto`, `/omv:plan`, `/omv:deepwork` or `/omv:review` request. For `/omv:swarm`, the hook confirms only a leading command on the current user turn, outside any child session. It never promotes a mention in prose to a Swarm request. You can keep using your existing skills, including pstack, Matt Pocock and Ponytail.
 
 | Model window in tokens | Max concurrent readers | Target tokens per brief | Target tokens per result |
 | --- | ---: | ---: | ---: |
@@ -66,6 +66,10 @@ OMV follows the model Vibe records for the session, including changes visible in
 2. For the window, OMV prefers the model's explicit `max_context_length`, then a matching model card cached in the session, then selected versioned Mistral IDs known to OMV. It reads user `config.d/*.toml`, user `config.toml` and the working directory's `.vibe/config.toml` in that order. It never probes a provider.
 3. Unknown models use the 128K tier unless you supply a working window. If a local server runs a smaller window than its model card advertises, set the real `max_context_length` in Vibe or set an OMV limit.
 4. With unavailable session metadata, OMV uses local settings and skips usage-based reductions. A disabled or failed hook leaves the text fallback in the plugin. The fallback uses the 128K tier.
+
+### First turn uses the fallback
+
+Check `/hooks` in a fresh session for `omv:context`. An OS launch check can delay the first execution of the helper. The updated installer gives the hook up to 10 seconds, including startup. A normal run returns immediately when the helper finishes. If it times out, Vibe continues the turn with the text fallback and tries the hook again on the next turn. Rerun the updated installer for the same target and start a new session to replace an older three-second deadline.
 
 Example Vibe model entry for a provider already named `local`. Set the name and window to the values your server actually supports.
 
