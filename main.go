@@ -50,6 +50,8 @@ func version() string {
 }
 
 const help = `Usage: omv install|doctor|uninstall [--project DIR | --user] [options]
+       omv setup [--lang en|zh-CN] [--project DIR | --user] [--dry-run]
+       omv guide [en|zh-CN]
        omv version|licenses
 
 Default: the current project's .vibe directory. --user selects VIBE_HOME
@@ -63,6 +65,7 @@ Install options:
   --mode auto|static    Adjust per turn (default) or freeze at install time.
   --context [ROLE=]N    Working window in tokens (e.g. 256k, oracle=128k, 1m).
                         auto clears all overrides. ROLE=auto clears one.
+  --json                Machine-readable install preview. Requires --dry-run and an explicit target.
   --dry-run             Check for conflicts without writing (also uninstall).
 
 Reinstall preserves packs, models and context overrides. Changed or foreign files block updates
@@ -112,12 +115,20 @@ func render(only bool, models aliases) (map[string][]byte, error) {
 }
 
 func run(args []string, out io.Writer) error {
+	return runCommand(args, out, nil)
+}
+
+func runCommand(args []string, out io.Writer, preview *installPlan) error {
 	if len(args) == 0 || args[0] == "help" || args[0] == "--help" || args[0] == "-h" {
 		fmt.Fprintln(out, help)
 		return nil
 	}
 	cmd := args[0]
 	switch cmd {
+	case "guide":
+		return guide(args[1:], out)
+	case "setup":
+		return setup(args[1:], os.Stdin, out)
 	case "licenses":
 		fmt.Fprintln(out, "Go runtime and standard library")
 		fmt.Fprintln(out, goLicense)
@@ -135,13 +146,14 @@ func run(args []string, out io.Writer) error {
 	flags.SetOutput(io.Discard)
 	project := flags.String("project", "", "project root")
 	user := flags.Bool("user", false, "install for the current user")
-	only, dry := false, false
+	only, dry, asJSON := false, false, false
 	changes := aliases{}
 	contextChanges := windows{}
 	mode := ""
 	var selected []string
 	var explicit bool
 	if cmd == "install" {
+		flags.BoolVar(&asJSON, "json", false, "structured preview")
 		flags.BoolVar(&only, "plugin-only", false, "omit primary agent")
 		flags.Func("mode", "budget mode", func(value string) error {
 			if value != "auto" && value != "static" {
@@ -174,6 +186,14 @@ func run(args []string, out io.Writer) error {
 	if flags.NArg() != 0 || (*project != "" && *user) {
 		return errors.New("choose either --project DIR or --user. Run omv --help")
 	}
+	writer := out
+	if asJSON {
+		if !dry || (!*user && *project == "") {
+			return errors.New("--json requires install --dry-run with --project DIR or --user")
+		}
+		preview = &installPlan{}
+		out = io.Discard
+	}
 	dir := filepath.Join(*project, ".vibe")
 	if *user {
 		dir = vibeHome()
@@ -184,6 +204,11 @@ func run(args []string, out io.Writer) error {
 		root := *project
 		if root == "" {
 			root = "."
+		}
+		if preview != nil {
+			if err := validateProject(root); err != nil {
+				return err
+			}
 		}
 		if st, err := os.Stat(root); err != nil || !st.IsDir() {
 			return fmt.Errorf("project directory does not exist: %s", root)
@@ -273,7 +298,20 @@ func run(args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if err := configure(files, base, *user, only, models, manual, mode, out); err != nil {
+	if preview != nil {
+		*preview = installPlan{
+			Version: version(), Edition: edition, VibeCLI: target, Directory: base,
+			Scope: "project", Mode: mode, PluginOnly: only, Models: models, Contexts: manual,
+			Packs: append([]string{}, selected...), Roles: map[string]windowPreview{},
+		}
+		if *user {
+			preview.Scope = "user"
+		}
+		if prev != nil {
+			preview.Previous = prev.Version
+		}
+	}
+	if err := configure(files, base, *user, only, models, manual, mode, out, preview); err != nil {
 		return err
 	}
 	if err := addPacks(files, selected); err != nil {
@@ -321,6 +359,13 @@ func run(args []string, out io.Writer) error {
 			}
 		}
 	} else if dry {
+		if preview != nil {
+			preview.Changes = !same
+			preview.Count = len(files)
+			if asJSON {
+				return json.NewEncoder(writer).Encode(preview)
+			}
+		}
 		fmt.Fprintf(out, "Would install %d files. No changes made.\n", len(files))
 		return nil
 	} else if same {

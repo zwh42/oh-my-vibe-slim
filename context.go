@@ -12,6 +12,8 @@ import (
 	"strings"
 )
 
+const fallbackSource = "unknown, fallback"
+
 type windows map[string]int
 
 func (w windows) set(input string) error {
@@ -118,7 +120,7 @@ func resolve(c vibeSettings, models aliases, manual windows) map[string]roleBudg
 			n, source = parent.window, "inherited"
 		}
 		if n == 0 {
-			n, source = 128000, "unknown, fallback"
+			n, source = 128000, fallbackSource
 		}
 		// A larger worker cannot increase the parent's transfer budget.
 		b := profile(n)
@@ -174,8 +176,11 @@ func budgetLine(role string, roles map[string]roleBudget) string {
 	return line + " Batch extra reviews. Pass focused excerpts and paths. Summarize decisions, failed checks and next steps between phases."
 }
 
-func configure(files map[string][]byte, base string, user, only bool, models aliases, manual windows, mode string, out io.Writer) error {
+func configure(files map[string][]byte, base string, user, only bool, models aliases, manual windows, mode string, out io.Writer, preview *installPlan) error {
 	c, err := loadSettings(base, user)
+	if preview != nil {
+		preview.SettingsError = err != nil
+	}
 	if err != nil {
 		fmt.Fprintln(out, "Warning: could not read local Vibe settings. Using manual or fallback budgets and Vibe compaction.")
 		c = vibeSettings{}
@@ -189,6 +194,12 @@ func configure(files map[string][]byte, base string, user, only bool, models ali
 	}
 	for _, r := range []string{"omv", "fixer", "oracle"} {
 		b := roles[r]
+		if preview != nil {
+			preview.Roles[r] = windowPreview{
+				Tokens: b.window, Tier: b.tier, Source: b.source,
+				Unknown: b.source == fallbackSource, Brief: b.brief, Reply: b.reply,
+			}
+		}
 		compact := "Vibe"
 		if n := native[b.alias]; n != 0 {
 			compact = strconv.Itoa(n)

@@ -10,14 +10,31 @@ OMV 为 **Mistral Vibe CLI 3.2.7** 提供三个工作流。可以单独使用命
 | `/omv:deepwork 实现迁移并补充回滚测试` | 分阶段实现，每次只安排一个写入者，执行检查并独立复核 |
 | `/omv:review 检查当前改动是否会丢失数据` | 只做审查，给出缺陷位置、触发条件、影响和验证方法 |
 
+## 让 Agent 帮你安装
+
+把解压后的离线包或本仓库交给 Agent。两者的根目录都包含 [AGENTS.md](AGENTS.md)、[中文安装指南](INSTALL.zh-CN.md) 和[英文安装指南](INSTALL.md)。可以直接复制下面这段话。
+
+> 请阅读 INSTALL.zh-CN.md，帮我离线安装 Oh My Vibe Slim。如果我没指定安装位置，请先问我。自动识别各模型的上下文窗口，只询问无法识别的部分。展示方案，等我确认后安装并运行 doctor。
+
+Agent 可以通过 `install --project "/项目绝对路径" --dry-run --json` 或 `install --user --dry-run --json` 只读预览。窗口未知时暂用 128K 保守档。安装指南留在发行包里，项目原有的 Agent 规则保持不变。
+
+如果只有 Linux x86-64 单文件，请先按[下文](#linux)校验并赋予执行权限。第一条命令输出同一份指南，第二条启动中文交互向导。ARM64 将程序名改为 `omv-linux-arm64`。
+
+```sh
+./omv-linux-amd64 guide zh-CN
+./omv-linux-amd64 setup --lang zh-CN
+```
+
+向导会询问项目根目录或 `user`。查看窗口识别结果后，可回车保留，或输入 `256k oracle=128k` 等上限。确认前不会写入文件。仅预览可加 `--dry-run`。
+
 ## Linux
 
 核心版提供 64 位静态链接的独立安装器。在目标机执行 `uname -m`，按下表下载对应程序和校验文件。离线机器只需拷入这两个文件。安装无需联网、解压、root 权限或额外运行时。
 
 | `uname -m` 输出 | 安装程序 | 校验文件 |
 | --- | --- | --- |
-| `x86_64` | [omv-linux-amd64](https://github.com/zwh42/oh-my-vibe-slim/releases/download/v1.5.0/omv-linux-amd64) | [SHA-256](https://github.com/zwh42/oh-my-vibe-slim/releases/download/v1.5.0/omv-linux-amd64.sha256) |
-| `aarch64` 或 `arm64` | [omv-linux-arm64](https://github.com/zwh42/oh-my-vibe-slim/releases/download/v1.5.0/omv-linux-arm64) | [SHA-256](https://github.com/zwh42/oh-my-vibe-slim/releases/download/v1.5.0/omv-linux-arm64.sha256) |
+| `x86_64` | [omv-linux-amd64](https://github.com/zwh42/oh-my-vibe-slim/releases/download/v1.6.0/omv-linux-amd64) | [SHA-256](https://github.com/zwh42/oh-my-vibe-slim/releases/download/v1.6.0/omv-linux-amd64.sha256) |
+| `aarch64` 或 `arm64` | [omv-linux-arm64](https://github.com/zwh42/oh-my-vibe-slim/releases/download/v1.6.0/omv-linux-arm64) | [SHA-256](https://github.com/zwh42/oh-my-vibe-slim/releases/download/v1.6.0/omv-linux-arm64.sha256) |
 
 在两个文件所在目录运行以下命令，先把 `PROJECT` 改为已有项目路径。安装后请保留程序，便于检查、升级和卸载。
 
@@ -50,12 +67,12 @@ PROJECT="$HOME/Projects/my-app"
 
 如果旧版本启用过 OMV 适配包，使用核心版执行 `install --with none` 可移除 OMV 管理的适配副本，保留模型、上下文配置和自行安装的外部技能。省略此参数时核心版会在改动前停止。如需保留适配包，请用下方的扩展版升级。
 
-从 Releases 下载 `oh-my-vibe-slim-1.5.0-offline.zip` 及配套的 `.sha256` 文件，传到目标机。GitHub 自动生成的源码压缩包不含安装器。macOS 可在解压前运行以下命令。Linux 可使用 `sha256sum -c`，Windows 可用 `Get-FileHash` 对照校验值。
+从 Releases 下载 `oh-my-vibe-slim-1.6.0-offline.zip` 及配套的 `.sha256` 文件，传到目标机。GitHub 自动生成的源码压缩包不含安装器。macOS 可在解压前运行以下命令。Linux 可使用 `sha256sum -c`，Windows 可用 `Get-FileHash` 对照校验值。
 
 ```sh
-shasum -a 256 -c oh-my-vibe-slim-1.5.0-offline.zip.sha256
-unzip oh-my-vibe-slim-1.5.0-offline.zip
-cd oh-my-vibe-slim-1.5.0-offline
+shasum -a 256 -c oh-my-vibe-slim-1.6.0-offline.zip.sha256
+unzip oh-my-vibe-slim-1.6.0-offline.zip
+cd oh-my-vibe-slim-1.6.0-offline
 ```
 
 | 系统 | Apple 芯片或 ARM64 | Intel 或 AMD x64 |
@@ -85,7 +102,7 @@ Windows PowerShell 示例为 `./bin/omv-windows-amd64.exe install --project C:\w
 
 **已有技能可以继续用。** 在同一条消息中用空格分隔命令，Vibe 会加载对应技能。请以当前会话的斜杠菜单为准。例如，已加载原生 pstack 和本地 Ponytail 时，可以输入 `/omv:deepwork /pstack:tdd /ponytail 修复空筛选条件的回归问题`。如果你的命令名是 `/pstack-tdd`，就写这个全名。裸命令 `/tdd` 可能属于另一个作者。OMV 不会改写共享目录，也不要求重复安装外部技能。
 
-**仅当需要下表中的九个额外命令时**，下载扩展版 `oh-my-vibe-slim-1.5.0-with-packs-offline.zip` 及校验文件。将 `OMV` 指向扩展版压缩包中的安装器。运行 `"$OMV" version` 可查看版本类型。安装目标与上次相同。
+**仅当需要下表中的九个额外命令时**，下载扩展版 `oh-my-vibe-slim-1.6.0-with-packs-offline.zip` 及校验文件。将 `OMV` 指向扩展版压缩包中的安装器。运行 `"$OMV" version` 可查看版本类型。安装目标与上次相同。
 
 ```sh
 "$OMV" install --project "$PROJECT" --with all
@@ -109,7 +126,7 @@ Windows PowerShell 示例为 `./bin/omv-windows-amd64.exe install --project C:\w
 
 - 扩展版默认也只启用核心功能。`--with pstack,matt` 会将选择替换为指定的两个包，`--with all` 启用三个，`--with none` 移除可选包。升级省略该参数时保留上次选择。`doctor` 可列出已安装的 OMV 命令。
 - 九个适配技能都需要用户显式调用。一个任务建议只选一种 TDD 方法。输入「停止 Ponytail」可结束该模式。主代理沿用选定的工作流，把约束传给子代理，自己运行检查。组合命令不扩大权限，原有只读要求仍然适用。
-- 三个精选包只含适配过的 Markdown、参考资料和许可文件。命令已加命名空间，依赖本地资料。未引入其他宿主专属的安装器、云端代理或会话钩子。原始版本和 MIT 许可见 [pstack](https://github.com/zwh42/oh-my-vibe-slim/blob/v1.5.0/extras/pstack/licenses/pstack.txt)、[Matt Pocock](https://github.com/zwh42/oh-my-vibe-slim/blob/v1.5.0/extras/matt/licenses/matt.txt) 和 [Ponytail](https://github.com/zwh42/oh-my-vibe-slim/blob/v1.5.0/extras/ponytail/licenses/ponytail.txt)。已有的外部技能可能有自己的运行要求。
+- 三个精选包只含适配过的 Markdown、参考资料和许可文件。命令已加命名空间，依赖本地资料。未引入其他宿主专属的安装器、云端代理或会话钩子。原始版本和 MIT 许可见 [pstack](https://github.com/zwh42/oh-my-vibe-slim/blob/v1.6.0/extras/pstack/licenses/pstack.txt)、[Matt Pocock](https://github.com/zwh42/oh-my-vibe-slim/blob/v1.6.0/extras/matt/licenses/matt.txt) 和 [Ponytail](https://github.com/zwh42/oh-my-vibe-slim/blob/v1.6.0/extras/ponytail/licenses/ponytail.txt)。已有的外部技能可能有自己的运行要求。
 
 ### 不运行安装器
 

@@ -45,6 +45,13 @@ def run(archive):
             ),
             "all bundled files match SHA256SUMS",
         )
+        guides = {
+            path: z.read(prefix + path) for path in ("AGENTS.md", "INSTALL.md", "INSTALL.zh-CN.md")
+        }
+        verify(
+            all((ROOT / path).read_bytes() == content for path, content in guides.items()),
+            "both agent guides and AGENTS.md match the repository",
+        )
         data = z.read(prefix + member)
         extras = {
             path.split("/", 2)[2]: z.read(prefix + path)
@@ -91,16 +98,45 @@ def run(archive):
         if system == "darwin":
             prefix = ["/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)(deny network*)"]
 
-        def omv(*args):
-            subprocess.run(
+        def omv(*args, answers=None):
+            return subprocess.run(
                 [*prefix, str(exe), *args],
                 cwd=project,
                 env=env,
                 check=True,
                 capture_output=True,
-                text=True,
+                input=answers,
+                encoding="utf-8",
                 timeout=15,
             )
+
+        for lang, filename in [("en", "INSTALL.md"), ("zh-CN", "INSTALL.zh-CN.md")]:
+            verify(
+                omv("guide", lang).stdout.encode() == guides[filename],
+                f"standalone {lang} guide matches the ZIP",
+            )
+        target = ["--project", str(project)]
+        plan = json.loads(omv("install", *target, "--dry-run", "--json").stdout)
+        verify(
+            plan["directory"] == str(project / ".vibe")
+            and plan["roles"]["omv"]["unknown"]
+            and not plan["roles"]["oracle"]["unknown"]
+            and plan["would_change"],
+            "agent preview identifies missing windows",
+        )
+        omv("setup", "--lang", "zh-CN", answers=f"{project}\n256k\nn\n")
+        omv("setup", *target, "--dry-run", answers="256k\n")
+        verify(not list(project.iterdir()), "preview and cancellation write nothing")
+        guided = base / "guided 项目"
+        guided.mkdir()
+        result = omv("setup", answers=f"{guided}\n256k oracle=128k\ny\n")
+        verify(
+            "OK:" in result.stdout
+            and "oracle = 128000 (manual)" in result.stdout
+            and "omv = 256000 (manual)" in result.stdout,
+            "interactive installation verifies both chosen windows with doctor",
+        )
+        omv("uninstall", "--project", str(guided))
 
         omv("install")
         omv("doctor")

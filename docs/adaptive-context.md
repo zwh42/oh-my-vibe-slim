@@ -1,6 +1,6 @@
 # Adaptive context in Oh My Vibe Slim
 
-OMV 1.5.0 adjusts the amount of work handed to agents at the start of each turn. The default mode is `auto`. It works offline with Mistral Vibe CLI 3.2.7. Vibe handles conversation compaction and the provider's actual input limit.
+OMV 1.6.0 adjusts the amount of work handed to agents at the start of each turn. The default mode is `auto`. It works offline with Mistral Vibe CLI 3.2.7. Vibe handles conversation compaction and the provider's actual input limit.
 
 ## Start here
 

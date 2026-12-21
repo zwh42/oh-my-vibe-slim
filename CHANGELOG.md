@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.6.0 · 2026-12-21
+
+- Add [AGENTS.md](AGENTS.md) and installation guides in [English](INSTALL.md) and [Chinese](INSTALL.zh-CN.md) to the repository and both offline ZIPs. Every standalone executable includes both guides via `omv guide`.
+- Add `omv setup` with project or user selection, model window detection, optional role limits, a confirmation step and local verification. Use `--lang zh-CN` for Chinese or `--dry-run` to preview.
+- Provide `install --dry-run --json` for agents with an explicit target, existing choices, per-role budget sources and unknown-window indicators. Both guided paths reject the installer directory and nested `.vibe` targets.
+
 ## 1.5.0 · 2026-12-21
 
 - Publish self-contained Linux x86-64 and ARM64 core installers with individual SHA-256 checksums. The binaries match the offline ZIP and include runtime and parser license notices.
