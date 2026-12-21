@@ -1,0 +1,109 @@
+"""Check the release, then run the native installer with no sibling files or PATH."""
+
+import hashlib
+import json
+import os
+import platform
+import subprocess
+import sys
+import tempfile
+import tomllib
+import zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def verify(condition, label):
+    if not condition:
+        raise RuntimeError(label)
+    print("PASS", label, flush=True)
+
+
+def run(archive):
+    expected, filename = Path(str(archive) + ".sha256").read_text().strip().split("  ", 1)
+    verify(filename == archive.name and digest(archive.read_bytes()) == expected, "ZIP checksum")
+    system = platform.system().lower()
+    arch = {"arm64": "arm64", "aarch64": "arm64", "x86_64": "amd64", "amd64": "amd64"}[
+        platform.machine().lower()
+    ]
+    suffix = ".exe" if system == "windows" else ""
+    member = f"bin/omv-{system}-{arch}{suffix}"
+    with zipfile.ZipFile(archive) as z:
+        prefix = archive.stem + "/"
+        sums = z.read(prefix + "SHA256SUMS").decode().splitlines()
+        entries = dict(line.split("  ", 1)[::-1] for line in sums)
+        verify(
+            len(z.namelist()) == len(entries) + 1
+            and all(
+                digest(z.read(prefix + path)) == checksum for path, checksum in entries.items()
+            ),
+            "all bundled files match SHA256SUMS",
+        )
+        data = z.read(prefix + member)
+        payload = {p[8:]: z.read(prefix + p) for p in entries if p.startswith("payload/")}
+        verify(
+            len(payload) == 7
+            and all((ROOT / "payload" / name).read_bytes() == b for name, b in payload.items()),
+            "portable payload matches source",
+        )
+
+    with tempfile.TemporaryDirectory() as tmp:
+        base = Path(tmp)
+        exe = base / ("omv" + suffix)
+        exe.write_bytes(data)
+        exe.chmod(0o700)
+        project = base / "offline project"
+        project.mkdir()
+        env = {"PATH": str(base / "empty"), "HOME": str(base), "VIBE_HOME": str(base / "user")}
+        if "SystemRoot" in os.environ:
+            env["SystemRoot"] = os.environ["SystemRoot"]
+        prefix = []
+        if system == "darwin":
+            prefix = ["/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)(deny network*)"]
+
+        def omv(*args):
+            subprocess.run(
+                [*prefix, str(exe), *args],
+                cwd=project,
+                env=env,
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
+
+        omv("install")
+        omv("doctor")
+        root = project / ".vibe"
+        verify(
+            all((root / name).read_bytes() == b for name, b in payload.items()),
+            "standalone install matches all portable files",
+        )
+        manifest = json.loads((root / "plugins/omv/plugin.json").read_bytes())
+        verify(
+            manifest["version"] in archive.name and manifest["name"] == "omv", "release identity"
+        )
+        for f in root.rglob("*.toml"):
+            tomllib.loads(f.read_text(encoding="utf-8"))
+        omv("install", "--model", "oracle=local/review")
+        oracle = root / "plugins/omv/ai.mistral.vibe/agents/oracle.toml"
+        verify(
+            tomllib.loads(oracle.read_text(encoding="utf-8"))["active_model"] == "local/review",
+            "offline model selection",
+        )
+        omv("uninstall")
+        verify(
+            not any(p.is_file() for p in root.rglob("*")) and not (base / "user").exists(),
+            "clean removal without user config changes",
+        )
+        if prefix:
+            print("Network access denied by macOS sandbox for every installer command.")
+
+
+if __name__ == "__main__":
+    run(Path(sys.argv[1]).resolve())

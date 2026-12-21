@@ -1,0 +1,89 @@
+"""Build the offline distribution. Developer tools: Go and Python, standard libraries only."""
+
+import hashlib
+import json
+import os
+import subprocess
+import tempfile
+from pathlib import Path
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
+
+root = Path(__file__).resolve().parents[1]
+dist = root / "dist"
+dist.mkdir(exist_ok=True)
+version = json.loads((root / "payload/plugins/omv/plugin.json").read_text())["version"]
+name = f"oh-my-vibe-slim-{version}-offline"
+archive = dist / (name + ".zip")
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def builds(folder):
+    for system in ("darwin", "linux", "windows"):
+        for arch in ("arm64", "amd64"):
+            exe = f"omv-{system}-{arch}" + (".exe" if system == "windows" else "")
+            print("Building", exe, flush=True)
+            env = dict(
+                os.environ,
+                GOTOOLCHAIN="local",
+                GOPROXY="off",
+                GOSUMDB="off",
+                GOOS=system,
+                GOARCH=arch,
+                CGO_ENABLED="0",
+                GOWORK="off",
+                GOFLAGS="",
+            )
+            subprocess.run(
+                [
+                    "go",
+                    "build",
+                    "-trimpath",
+                    "-buildvcs=false",
+                    "-ldflags=-s -w",
+                    "-o",
+                    str(folder / exe),
+                    ".",
+                ],
+                cwd=root,
+                env=env,
+                check=True,
+            )
+            yield "bin/" + exe, (folder / exe).read_bytes()
+
+
+def add(z, path, data):
+    info = ZipInfo(name + "/" + path, (2026, 1, 1, 0, 0, 0))
+    info.create_system = 3
+    info.external_attr = (0o100755 if path.startswith("bin/") else 0o100644) << 16
+    z.writestr(info, data, compress_type=ZIP_DEFLATED, compresslevel=9)
+
+
+with tempfile.TemporaryDirectory(dir=dist) as scratch:
+    folder = Path(scratch)
+    files = dict(builds(folder))
+    for doc in ("README.md", "README.zh-CN.md", "GO-LICENSE.txt", "CHANGELOG.md"):
+        files[doc] = (root / doc).read_bytes()
+    for path in sorted((root / "payload").rglob("*")):
+        if path.is_symlink():
+            raise RuntimeError(f"symlink inside payload: {path}")
+        if path.is_file() and not path.name.startswith("."):
+            files[path.relative_to(root).as_posix()] = path.read_bytes()
+    if len(files) != 17:
+        raise RuntimeError("unexpected release file count, inspect payload")
+    sums = "".join(f"{sha(data)}  {path}\n" for path, data in sorted(files.items()))
+    staged = folder / archive.name
+    with ZipFile(staged, "w") as z:
+        for path, data in sorted(files.items()):
+            add(z, path, data)
+        add(z, "SHA256SUMS", sums.encode())
+    with ZipFile(staged) as z:
+        if z.testzip() is not None:
+            raise RuntimeError("corrupt ZIP")
+    staged.replace(archive)
+
+checksum = f"{sha(archive.read_bytes())}  {archive.name}\n"
+(dist / (archive.name + ".sha256")).write_text(checksum, encoding="ascii")
+print(checksum.strip())
