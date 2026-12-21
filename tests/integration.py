@@ -1,0 +1,235 @@
+"""Run the real Vibe CLI with deterministic model replies and a disposable workspace."""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from uuid import uuid4
+
+ROOT = Path(__file__).resolve().parents[1]
+BINARY = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else ROOT / "dist/omv"
+PROGRAM = """
+async function main() {
+  const {configs} = await tools.agents.list_configs({});
+  async function run(role) {
+    const config_name = role === "explore" ? role : "omv:" + role;
+    if (!configs.some(c => c.name === config_name)) throw Error(config_name);
+    await tools.agents.spawn({name:role, config_name, message:"Check sample.txt as " + role});
+    for (let i=0; i<100; i++) {
+      const {agents} = await tools.agents.list({});
+      const child = agents.find(a => a.name === role);
+      if (child && child.status !== "running") return child;
+      await tools.self.sleep({seconds:0.15});
+    }
+    throw Error("No result for " + role);
+  }
+  const writer = await run("fixer");
+  const readers = await Promise.all([run("oracle"), run("explore")]);
+  const states = [writer, ...readers];
+  return {configs, states};
+}
+"""
+
+
+def call(name, /, **args):
+    fn = dict(name=name, arguments=json.dumps(args))
+    return {"tool_calls": [dict(index=0, id=uuid4().hex[:9], type="function", function=fn)]}
+
+
+def overlap(role):
+    # The first mock HTTP request must still be pending when the other arrives.
+    ready[role].set()
+    other = "explore" if role == "oracle" else "oracle"
+    if ready[other].wait(5):
+        concurrent.add(role)
+
+
+def reply(messages):
+    system = str(messages[0]["content"])
+    results = [str(m.get("content")) for m in messages if m["role"] == "tool"]
+    if not results and "Check sample.txt as explore" in str(messages[-1]):
+        overlap("explore")
+        return {"content": "EXPLORE_RETURN"}
+    if "You are the OMV implementer" in system:
+        if not results:
+            return call("write_file", path="sample.txt", content="OMV_FIXTURE")
+        return {"content": "FIXER_RETURN"}
+    if "You are the OMV reviewer" in system:
+        if not results:
+            overlap("oracle")
+            return call("read_file", path="sample.txt")
+        if len(results) == 1:
+            return call("write_file", path="forbidden.txt", content="should not exist")
+        return {"content": "ORACLE_RETURN"}
+    if len(results) < 3:
+        return call("skill", name=["omv:plan", "omv:review", "omv:deepwork"][len(results)])
+    if len(results) == 3:
+        return call("run_typescript", code=PROGRAM)
+    return {"content": "END_OF_FIXTURE"}
+
+
+class Fixture(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        self.send_error(404)
+
+    def do_POST(self):
+        if self.path != "/v1/chat/completions":
+            self.send_error(404)
+            return
+        payload = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        requests.append((payload["model"], payload["messages"]))
+        delta = {"role": "assistant", **reply(payload["messages"])}
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.end_headers()
+        reason = "tool_calls" if "tool_calls" in delta else "stop"
+        for part, finish in [(delta, None), ({}, reason)]:
+            chunk = dict(
+                id="local",
+                object="chat.completion.chunk",
+                created=123,
+                model=payload["model"],
+                choices=[dict(index=0, delta=part, finish_reason=finish)],
+            )
+            if finish:
+                chunk["usage"] = dict(prompt_tokens=12, completion_tokens=3, total_tokens=15)
+            self.wfile.write(("data: " + json.dumps(chunk) + "\n\n").encode())
+        self.wfile.write(b"data: [DONE]\n\n")
+
+
+def run(tmp, url):
+    home, project = tmp / "home", tmp / "project"
+    vh = home / ".vibe"
+    vh.mkdir(parents=True)
+    project.mkdir()
+
+    def manage(action, *flags):
+        subprocess.run([str(BINARY), action, "--project", str(project), *flags], check=True)
+
+    manage("install", "--model", "oracle=review")
+    manage("doctor")
+    (vh / "trusted_folders.toml").write_text("trusted = " + json.dumps([str(project.resolve())]))
+    (vh / "config.toml").write_text(f'''active_model = "mock"
+enable_update_checks = false
+enable_telemetry = false
+enable_connectors = false
+vibe_base_url = "{url}"
+[[providers]]
+name = "offline"
+api_base = "{url}/v1"
+api_key_env_var = "MISTRAL_API_KEY"
+backend = "generic"
+[[models]]
+name = "mock"
+provider = "offline"
+alias = "mock"
+[[models]]
+name = "mock-reviewer"
+provider = "offline"
+alias = "review"
+''')
+    env = dict(
+        PATH=os.environ["PATH"],
+        HOME=str(home),
+        VIBE_HOME=str(vh),
+        MISTRAL_API_KEY="local-test",
+        NO_PROXY="127.0.0.1",
+        LANG="en_US.UTF-8",
+        VIBE_TEST_DISABLE_KEYRING="1",
+        VIBE_TEST_DISABLE_AUTO_TITLE="1",
+        VIBE_TEST_DISABLE_MODEL_PROBE="1",
+        VIBE_TOKEN_STORE="file",
+    )
+    proc = subprocess.run(
+        ["vibe", "--agent", "omv", "-p", "Parent test"],
+        env=env,
+        cwd=project,
+        stdin=subprocess.DEVNULL,
+        timeout=90,
+        capture_output=True,
+        text=True,
+    )
+    if proc.returncode or "END_OF_FIXTURE" not in proc.stdout:
+        raise RuntimeError(proc.stderr or proc.stdout or "Missing final reply")
+    if proc.stderr:
+        print(proc.stderr, file=sys.stderr)
+    parent = [m for _, m in requests if "You coordinate Oh My Vibe Slim" in str(m[0])]
+    reviewer = [(model, m) for model, m in requests if "You are the OMV reviewer" in str(m[0])]
+    writer = [(model, m) for model, m in requests if "You are the OMV implementer" in str(m[0])]
+
+    def check(ok, message):
+        if not ok:
+            raise RuntimeError("FAIL " + message + "\n" + proc.stderr)
+        print("PASS", message)
+
+    check(parent and "omv:deepwork" in str(parent[0][0]), "omv agent and skill discovery")
+    outputs = [m["content"] for m in parent[-1] if m["role"] == "tool"]
+    check(
+        len(outputs) == 4
+        and "Stay read-only" in outputs[0]
+        and "Keep this review read-only" in outputs[1]
+        and "independently testable phases" in outputs[2],
+        "all three skill bodies loaded",
+    )
+    info = json.loads(outputs[3])
+    check(
+        {"explore", "omv:fixer", "omv:oracle"} <= {c["name"] for c in info["configs"]},
+        "native and plugin profiles listed",
+    )
+    check(
+        [s["config_name"] for s in info["states"]] == ["omv:fixer", "omv:oracle", "explore"]
+        and all(s["status"] == "idle" for s in info["states"]),
+        "all three roles completed",
+    )
+    check(concurrent == {"explore", "oracle"}, "Explore and Oracle requests overlapped")
+    check(
+        writer and (project / "sample.txt").read_text() == "OMV_FIXTURE", "Fixer wrote sample.txt"
+    )
+    check(
+        reviewer
+        and all(model == "mock-reviewer" for model, _ in reviewer)
+        and all(model == "mock" for model, _ in writer),
+        "Oracle model alias and Fixer inheritance",
+    )
+    reads = [m["content"] for m in reviewer[-1][1] if m["role"] == "tool"]
+    check(reads and "OMV_FIXTURE" in reads[0], "Oracle read the new contents")
+    check(
+        len(reads) == 2 and "tool_denied" in reads[1] and not (project / "forbidden.txt").exists(),
+        "Oracle write denied",
+    )
+    notifications = " ".join(str(m["content"]) for m in parent[-1] if m["role"] == "user")
+    check(
+        "FIXER_RETURN" in notifications
+        and "ORACLE_RETURN" in notifications
+        and "EXPLORE_RETURN" in notifications,
+        "all three results reached the parent",
+    )
+
+    manage("doctor")
+    manage("uninstall")
+    check(
+        (project / "sample.txt").exists() and not (project / ".vibe/plugins/omv").exists(),
+        "uninstall kept the fixture",
+    )
+
+
+if __name__ == "__main__":
+    requests = []
+    ready = {role: threading.Event() for role in ("explore", "oracle")}
+    concurrent = set()
+    with (
+        tempfile.TemporaryDirectory() as tmp,
+        ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server,
+    ):
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            run(Path(tmp), f"http://127.0.0.1:{server.server_port}")
+        finally:
+            server.shutdown()

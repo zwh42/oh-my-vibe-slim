@@ -1,0 +1,8 @@
+/dist/
+/omv
+/omv.exe
+/.vibe/
+.DS_Store
+__pycache__/
+*.pyc
+.ruff_cache/

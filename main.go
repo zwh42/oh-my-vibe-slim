@@ -1,0 +1,263 @@
+// Command omv manages the bundled Mistral Vibe plugin without network access.
+package main
+
+import (
+	"embed"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"io/fs"
+	"maps"
+	"os"
+	"path/filepath"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+)
+
+//go:embed payload
+var bundle embed.FS
+
+const (
+	target  = "3.2.7"
+	plugin  = "plugins/omv"
+	primary = "agents/omv.toml"
+	receipt = ".omv-slim.json"
+)
+
+var roleFiles = map[string]string{
+	"omv":    primary,
+	"fixer":  plugin + "/ai.mistral.vibe/agents/fixer.toml",
+	"oracle": plugin + "/ai.mistral.vibe/agents/oracle.toml",
+}
+
+func version() string {
+	b, err := bundle.ReadFile("payload/" + plugin + "/plugin.json")
+	var manifest struct{ Version string }
+	if err != nil || json.Unmarshal(b, &manifest) != nil || manifest.Version == "" {
+		panic("invalid embedded plugin manifest")
+	}
+	return manifest.Version
+}
+
+const help = `Usage: omv install|doctor|uninstall [--project DIR | --user] [options]
+       omv version
+
+Default: the current project's .vibe directory. --user selects VIBE_HOME
+or ~/.vibe. No network access, dependencies, or edits to config.toml.
+
+Install options:
+  --plugin-only         Omit the optional omv primary agent on a fresh install.
+  --model ROLE=ALIAS    Use a configured Vibe model (omv, oracle, fixer).
+                        Repeat for more roles. ROLE= restores inheritance.
+  --dry-run             Check for conflicts without writing (also uninstall).
+
+Reinstall preserves model choices. Changed or foreign files block updates
+and removal. Doctor checks local files only, without launching Vibe.`
+
+type aliases map[string]string
+
+func (a aliases) String() string { return fmt.Sprint(map[string]string(a)) }
+func (a aliases) Set(input string) error {
+	role, value, ok := strings.Cut(input, "=")
+	if !ok || roleFiles[role] == "" {
+		return errors.New("expected omv, oracle or fixer followed by =ALIAS")
+	}
+	if !utf8.ValidString(value) || len(value) > 256 || strings.TrimSpace(value) != value || strings.IndexFunc(value, unicode.IsControl) >= 0 {
+		return errors.New("invalid model alias")
+	}
+	a[role] = value
+	return nil
+}
+
+func render(only bool, models aliases) (map[string][]byte, error) {
+	files := map[string][]byte{}
+	err := fs.WalkDir(bundle, "payload", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		name := strings.TrimPrefix(path, "payload/")
+		if only && name == primary {
+			return nil
+		}
+		files[name], err = bundle.ReadFile(path)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	for role, value := range models {
+		path := roleFiles[role]
+		if files[path] == nil || value == "" {
+			return nil, fmt.Errorf("model override not applicable to %q", role)
+		}
+		// JSON string escapes for printable aliases are also valid TOML basic strings.
+		quoted, _ := json.Marshal(value)
+		files[path] = append([]byte("active_model = "+string(quoted)+"\n"), files[path]...)
+	}
+	return files, nil
+}
+
+func run(args []string, out io.Writer) error {
+	if len(args) == 0 || args[0] == "help" || args[0] == "--help" || args[0] == "-h" {
+		fmt.Fprintln(out, help)
+		return nil
+	}
+	cmd := args[0]
+	switch cmd {
+	case "version", "--version":
+		fmt.Fprintf(out, "omv %s (Mistral Vibe CLI %s)\n", version(), target)
+		return nil
+	case "install", "uninstall", "doctor":
+	default:
+		return fmt.Errorf("unknown command %q. Run omv --help", cmd)
+	}
+	flags := flag.NewFlagSet(cmd, flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	project := flags.String("project", "", "project root")
+	user := flags.Bool("user", false, "install for the current user")
+	only, dry := false, false
+	changes := aliases{}
+	if cmd == "install" {
+		flags.BoolVar(&only, "plugin-only", false, "omit primary agent")
+		flags.Var(changes, "model", "role=alias")
+	}
+	if cmd != "doctor" {
+		flags.BoolVar(&dry, "dry-run", false, "check only")
+	}
+	if err := flags.Parse(args[1:]); errors.Is(err, flag.ErrHelp) {
+		fmt.Fprintln(out, help)
+		return nil
+	} else if err != nil {
+		return err
+	}
+	if flags.NArg() != 0 || (*project != "" && *user) {
+		return errors.New("choose either --project DIR or --user. Run omv --help")
+	}
+	dir := filepath.Join(*project, ".vibe")
+	if *user {
+		dir = os.Getenv("VIBE_HOME")
+		if dir == "" {
+			home, err := os.UserHomeDir()
+			if err != nil {
+				return err
+			}
+			dir = filepath.Join(home, ".vibe")
+		}
+	} else {
+		root := *project
+		if root == "" {
+			root = "."
+		}
+		if st, err := os.Stat(root); err != nil || !st.IsDir() {
+			return fmt.Errorf("project directory does not exist: %s", root)
+		}
+	}
+	base, err := filepath.Abs(dir)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "OMV %s  |  Vibe CLI %s  |  %s\n", version(), target, base)
+	if err := checkDirs(base); err != nil {
+		return err
+	}
+	if !dry && cmd != "doctor" {
+		if cmd == "uninstall" {
+			if _, err := os.Lstat(base); os.IsNotExist(err) {
+				return errors.New("no managed installation")
+			}
+		}
+		if err := os.MkdirAll(base, 0700); err != nil {
+			return err
+		}
+		lock := filepath.Join(base, ".omv-slim.lock")
+		if err := os.Mkdir(lock, 0700); err != nil {
+			return fmt.Errorf("cannot acquire install lock: %w", err)
+		}
+		defer os.Remove(lock)
+	}
+	prev, err := inspect(base)
+	if err != nil {
+		return err
+	}
+	if cmd != "install" && prev == nil {
+		return errors.New("no managed installation")
+	}
+	if cmd == "uninstall" {
+		if dry {
+			fmt.Fprintln(out, "Would remove the verified OMV installation.")
+			return nil
+		}
+		if err := replace(base, prev.PluginOnly, nil, os.Rename); err != nil {
+			return err
+		}
+		fmt.Fprintln(out, "Removed OMV. Start a new Vibe session.")
+		return nil
+	}
+	models := aliases{}
+	if prev != nil {
+		if only && !prev.PluginOnly {
+			return errors.New("uninstall before changing installation mode")
+		}
+		only = prev.PluginOnly
+		models = prev.Models
+		if models == nil {
+			models = aliases{}
+		}
+	}
+	for role, value := range changes {
+		if value == "" {
+			delete(models, role)
+		} else {
+			models[role] = value
+		}
+	}
+	files, err := render(only, models)
+	if err != nil {
+		return err
+	}
+	next := record(files, only, models)
+	if prev == nil {
+		if err := checkVacant(base, only); err != nil {
+			return err
+		}
+	}
+	same := prev != nil && prev.Version == next.Version && maps.Equal(prev.Files, next.Files)
+	if cmd == "doctor" {
+		if !same {
+			return fmt.Errorf("installed %s differs from this bundle. Run install to update", prev.Version)
+		}
+		fmt.Fprintf(out, "OK: %d managed files verified. Models: %v (empty = inherit).\n", len(files), models)
+	} else if dry {
+		fmt.Fprintf(out, "Would install %d files. No changes made.\n", len(files))
+		return nil
+	} else if same {
+		fmt.Fprintln(out, "Already installed. No changes made.")
+	} else {
+		data, err := json.MarshalIndent(next, "", "  ")
+		if err != nil {
+			return err
+		}
+		files[receipt] = append(data, '\n')
+		if err := replace(base, only, files, os.Rename); err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "Installed %d managed files.\n", len(next.Files))
+	}
+	if only {
+		fmt.Fprintln(out, "Start a new Vibe session.")
+	} else {
+		fmt.Fprintln(out, "Start a new session: vibe --agent omv")
+	}
+	fmt.Fprintln(out, "Try /omv:plan, /omv:deepwork or /omv:review.")
+	return nil
+}
+
+func main() {
+	if err := run(os.Args[1:], os.Stdout); err != nil {
+		fmt.Fprintln(os.Stderr, "omv:", err)
+		os.Exit(1)
+	}
+}
