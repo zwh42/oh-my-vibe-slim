@@ -1,10 +1,10 @@
 # Adaptive context in Oh My Vibe Slim
 
-OMV 1.3.0 adjusts the amount of work handed to agents at the start of each turn. The default mode is `auto`. It works offline with Mistral Vibe CLI 3.2.7. Vibe handles conversation compaction and the provider's actual input limit.
+OMV 1.4.0 adjusts the amount of work handed to agents at the start of each turn. The default mode is `auto`. It works offline with Mistral Vibe CLI 3.2.7. Vibe handles conversation compaction and the provider's actual input limit.
 
 ## Start here
 
-Download the [offline release](https://github.com/zwh42/oh-my-vibe-slim/releases/latest), verify the checksum and extract it. From the extracted directory, choose the [binary for your platform](../README.md#install-offline). This example uses Apple Silicon.
+The standalone core handles all adaptive behavior without companion skills. Download the [offline release](https://github.com/zwh42/oh-my-vibe-slim/releases/latest), verify the checksum and extract it. From the extracted directory, choose the [binary for your platform](../README.md#install-offline). This example uses Apple Silicon.
 
 ```sh
 OMV="$PWD/bin/omv-darwin-arm64"
@@ -17,7 +17,7 @@ vibe --agent omv
 
 In a trusted project, open `/hooks` and look for `omv:context`. Try `/omv:plan Explain how the test runner discovers tests`. For user-wide installs, use `--user` on every installer command in place of `--project "$PROJECT"`.
 
-**Upgrading from 1.2.0.** Run the new installer once and start a fresh session. Existing model aliases, manual limits and optional packs are retained. Use the following command for fully automatic sizing if you previously set limits. It also switches a static install back to auto.
+**Upgrading.** Run the new installer once and start a fresh session. Existing model aliases and manual limits are retained. If you enabled optional OMV packs, use the with-packs edition to keep them or pass `--with none` to the core installer to remove their managed copies. Use the following command for fully automatic sizing if you previously set limits. It also switches a static install back to auto.
 
 ```sh
 "$OMV" install --project "$PROJECT" --mode auto --context auto

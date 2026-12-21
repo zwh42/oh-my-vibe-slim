@@ -16,7 +16,7 @@ func TestAdaptiveInstall(t *testing.T) {
 	}
 	base := filepath.Join(dir, ".vibe")
 	refuse(t, dir, "install", "--mode", "bad")
-	execute(t, dir, "install", "--model", "oracle=review", "--with", "all")
+	execute(t, dir, "install", "--model", "oracle=review")
 	h := read(t, filepath.Join(base, hookPath))
 	if !strings.Contains(h, `type = "pre_agent"`) || !strings.Contains(h, "context-hook") {
 		t.Fatal(h)
@@ -44,7 +44,7 @@ max_context_length=1048576
 		t.Fatal("missing static threshold")
 	}
 	execute(t, dir, "install", "--mode", "auto", "--context", "256k")
-	if out := execute(t, dir, "doctor"); !strings.Contains(out, "Mode auto") || !strings.Contains(out, "matt, ponytail, pstack") {
+	if out := execute(t, dir, "doctor"); !strings.Contains(out, "Mode auto") || !strings.Contains(out, "Core skills only.") {
 		t.Fatal(out)
 	}
 	write(t, filepath.Join(base, runtimePath()), "modified")
@@ -121,7 +121,7 @@ func TestHookScope(t *testing.T) {
 	}{
 		{"omv", "private", true}, {"omv:oracle", "private", true}, {"other", "private", false},
 		{"main", "/omv:plan private", true}, {"main", `<skill_content name="omv:review">`, true},
-		{"main", "/omv:planet private", false}, {"main", "/omv:matt-tdd private", false}, {"explore", "private", false},
+		{"main", "/omv:planet private", false}, {"main", "/omv:optional private", false}, {"explore", "private", false},
 	} {
 		event := turn{Event: "pre_agent", CWD: dir, Agent: tc.agent, Prompt: tc.prompt}
 		data, _ := json.Marshal(event)

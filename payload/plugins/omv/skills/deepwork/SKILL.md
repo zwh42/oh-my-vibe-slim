@@ -5,7 +5,7 @@ description: Implement a complex change in testable phases with one writer, focu
 
 Follow the user's scope and language. If the request is only for planning or review, keep it read-only. Ask for the goal if absent.
 
-Use companion skills explicitly supplied with this request once. Keep the selected workflow and pass its constraints to each child. Do not start a second coordinator or swarm. For compatible TDD skills use a single test loop. For test-first work split the writer's brief into test only, parent observes failure, then minimal implementation, parent verifies green. Preserve any active Ponytail level. Keep approvals and offline limits in force.
+Run the steps below directly. No additional skill is required. If the user supplies a workflow, apply it once and pass its constraints to each child. For test-first work, ask the writer for the test only, verify that it fails for the expected reason, then implement and verify the fix. Keep one coordinator and respect approvals and offline limits.
 
 OMV budget (128K tier). Concurrent readers at most 1. Target 1024 tokens per brief and 512 per result. Batch extra reviews. Pass focused excerpts and paths. Summarize decisions, failed checks and next steps between phases.
 

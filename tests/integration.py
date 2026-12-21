@@ -14,6 +14,7 @@ import compatibility
 
 ROOT = Path(__file__).resolve().parents[1]
 BINARY = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else ROOT / "dist/omv"
+WITH_PACKS = "--with-packs" in sys.argv[2:]
 PROGRAM = """
 async function main() {
   const {configs} = await tools.agents.list_configs({});
@@ -56,7 +57,7 @@ def reply(messages):
     if any(
         m["role"] == "user" and compatibility.PROMPT_MARKER in str(m["content"]) for m in messages
     ):
-        if not results:
+        if WITH_PACKS and not results:
             return call("skill", name=compatibility.MANUAL_ONLY)
         return {"content": "END_OF_FIXTURE"}
     if "OMV_WINDOW_FIXTURE" in str(messages[-1]):
@@ -304,7 +305,21 @@ max_context_length = 1048576
         "all three results reached the parent",
     )
 
-    compatibility.exercise(home, project, manage, invoke, check)
+    # Confirm independence before introducing any external fixtures.
+    skill_names = sorted(
+        path.parent.name for path in (project / ".vibe/plugins/omv").rglob("SKILL.md")
+    )
+    check(
+        skill_names == ["deepwork", "plan", "review"]
+        and not list((home / ".vibe/plugins").glob("*/plugin.json"))
+        and not list((home / ".agents/skills").glob("*/SKILL.md"))
+        and not any(
+            name in str(requests).lower()
+            for name in ("omv:pstack-", "omv:matt-", "omv:ponytail", "matt pocock")
+        ),
+        "all workflows, context switching and delegation completed without companion skills",
+    )
+    compatibility.exercise(home, project, manage, invoke, check, WITH_PACKS)
     check(
         (project / "sample.txt").exists() and not (project / ".vibe/plugins/omv").exists(),
         "uninstall kept the fixture",

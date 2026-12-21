@@ -12,12 +12,16 @@ OMV 为 **Mistral Vibe CLI 3.2.7** 提供三个工作流。可以单独使用命
 
 ## 离线安装
 
-从 Releases 下载 `oh-my-vibe-slim-1.3.0-offline.zip` 及配套的 `.sha256` 文件，传到目标机。GitHub 自动生成的源码压缩包不含安装器。macOS 可在解压前运行以下命令。Linux 可使用 `sha256sum -c`，Windows 可用 `Get-FileHash` 对照校验值。
+**推荐独立核心版。** 规划、开发、审查、两个专用子代理和上下文自适应都可独立工作。默认包不内嵌第三方技能，构建、安装和运行均无需其他技能。用户已有的技能仍可显式组合调用。
+
+如果旧版本启用过 OMV 适配包，使用核心版执行 `install --with none` 可移除 OMV 管理的适配副本，保留模型、上下文配置和自行安装的外部技能。省略此参数时核心版会在改动前停止。如需保留适配包，请用下方的扩展版升级。
+
+从 Releases 下载 `oh-my-vibe-slim-1.4.0-offline.zip` 及配套的 `.sha256` 文件，传到目标机。GitHub 自动生成的源码压缩包不含安装器。macOS 可在解压前运行以下命令。Linux 可使用 `sha256sum -c`，Windows 可用 `Get-FileHash` 对照校验值。
 
 ```sh
-shasum -a 256 -c oh-my-vibe-slim-1.3.0-offline.zip.sha256
-unzip oh-my-vibe-slim-1.3.0-offline.zip
-cd oh-my-vibe-slim-1.3.0-offline
+shasum -a 256 -c oh-my-vibe-slim-1.4.0-offline.zip.sha256
+unzip oh-my-vibe-slim-1.4.0-offline.zip
+cd oh-my-vibe-slim-1.4.0-offline
 ```
 
 | 系统 | Apple 芯片或 ARM64 | Intel 或 AMD x64 |
@@ -41,13 +45,13 @@ Windows PowerShell 示例为 `./bin/omv-windows-amd64.exe install --project C:\w
 
 在已信任的项目里开启新会话，用 `/plugins` 确认已加载 `omv`，输入 `/omv:` 查看命令。默认安装到当前目录的 `.vibe/`。需要为当前用户安装时，每条命令都用 `--user` 替代 `--project DIR`，优先读取 `VIBE_HOME`，默认使用 `~/.vibe`。
 
-**离线范围**。每个安装器都内嵌 7 个核心文件和全部可选技能包。安装不联网，无需运行时、包管理器、MCP 服务或密钥。Vibe CLI、推理服务与模型权重单独准备。如需断网运行模型，请在 Vibe 中配置支持工具调用的本地模型，并检查宿主的网络设置。插件不会替宿主禁用网络。
+**离线范围**。核心版安装器内嵌 7 个核心文件，扩展版额外内嵌可选适配包。安装不联网，无需运行时、包管理器、MCP 服务或密钥。Vibe CLI、推理服务与模型权重单独准备。如需断网运行模型，请在 Vibe 中配置支持工具调用的本地模型，并检查宿主的网络设置。插件不会替宿主禁用网络。
 
 ## 配合其他技能使用
 
 **已有技能可以继续用。** 在同一条消息中用空格分隔命令，Vibe 会加载对应技能。请以当前会话的斜杠菜单为准。例如，已加载原生 pstack 和本地 Ponytail 时，可以输入 `/omv:deepwork /pstack:tdd /ponytail 修复空筛选条件的回归问题`。如果你的命令名是 `/pstack-tdd`，就写这个全名。裸命令 `/tdd` 可能属于另一个作者。OMV 不会改写共享目录，也不要求重复安装外部技能。
 
-**在没有外部技能的离线机器上**，可从安装器直接启用精选适配版。升级 1.0.0 时使用与上次相同的安装位置。
+**仅当需要下表中的九个额外命令时**，下载扩展版 `oh-my-vibe-slim-1.4.0-with-packs-offline.zip` 及校验文件。将 `OMV` 指向扩展版压缩包中的安装器。运行 `"$OMV" version` 可查看版本类型。安装目标与上次相同。
 
 ```sh
 "$OMV" install --project "$PROJECT" --with all
@@ -69,13 +73,13 @@ Windows PowerShell 示例为 `./bin/omv-windows-amd64.exe install --project C:\w
 /omv:review /omv:ponytail-review 检查补丁有没有不必要的复杂度
 ```
 
-- 默认只安装核心功能。`--with pstack,matt` 会将选择替换为指定的两个包，`--with all` 启用三个，`--with none` 移除可选包。升级省略该参数时保留上次选择。`doctor` 可列出已安装的 OMV 命令。
+- 扩展版默认也只启用核心功能。`--with pstack,matt` 会将选择替换为指定的两个包，`--with all` 启用三个，`--with none` 移除可选包。升级省略该参数时保留上次选择。`doctor` 可列出已安装的 OMV 命令。
 - 九个适配技能都需要用户显式调用。一个任务建议只选一种 TDD 方法。输入「停止 Ponytail」可结束该模式。主代理沿用选定的工作流，把约束传给子代理，自己运行检查。组合命令不扩大权限，原有只读要求仍然适用。
-- 三个精选包只含适配过的 Markdown、参考资料和许可文件。命令已加命名空间，依赖本地资料。未引入其他宿主专属的安装器、云端代理或会话钩子。原始版本和 MIT 许可见 [pstack](extras/pstack/licenses/pstack.txt)、[Matt Pocock](extras/matt/licenses/matt.txt) 和 [Ponytail](extras/ponytail/licenses/ponytail.txt)。已有的外部技能可能有自己的运行要求。
+- 三个精选包只含适配过的 Markdown、参考资料和许可文件。命令已加命名空间，依赖本地资料。未引入其他宿主专属的安装器、云端代理或会话钩子。原始版本和 MIT 许可见 [pstack](https://github.com/zwh42/oh-my-vibe-slim/blob/v1.4.0/extras/pstack/licenses/pstack.txt)、[Matt Pocock](https://github.com/zwh42/oh-my-vibe-slim/blob/v1.4.0/extras/matt/licenses/matt.txt) 和 [Ponytail](https://github.com/zwh42/oh-my-vibe-slim/blob/v1.4.0/extras/ponytail/licenses/ponytail.txt)。已有的外部技能可能有自己的运行要求。
 
 ### 不运行安装器
 
-将 `payload/plugins/omv/` 整个目录复制到项目的 `.vibe/plugins/omv/`。需要主代理时，再将 `payload/agents/omv.toml` 复制到 `.vibe/agents/omv.toml`。先创建缺失的父目录，遇到重名文件时停止。使用可选包时，还需将相应 `extras/<包名>/` 下的 `skills` 和 `licenses` 合并到 `.vibe/plugins/omv/` 中，保留已有文件。手动安装没有安装记录，后续更新和卸载也需手动完成，卸载时只移除这两份副本。
+将 `payload/plugins/omv/` 整个目录复制到项目的 `.vibe/plugins/omv/`。需要主代理时，再将 `payload/agents/omv.toml` 复制到 `.vibe/agents/omv.toml`。先创建缺失的父目录，遇到重名文件时停止。手动安装扩展版中的可选包时，还需将相应 `extras/<包名>/` 下的 `skills` 和 `licenses` 合并到 `.vibe/plugins/omv/` 中，保留已有文件。手动安装没有安装记录，后续更新和卸载也需手动完成，卸载时只移除这两份副本。
 
 ## 上下文窗口
 
@@ -93,7 +97,7 @@ OMV 优先采用 Vibe 会话索引记录的当前模型。窗口大小依次取�
 
 每轮开始时，OMV 根据上一次记录的上下文用量重新计算。达到 50% 降一档，达到 75% 使用最小档，用量回落后可以恢复。例如窗口为 256,000 token 的模型，已用 140,000 时会降至 128K 档，已用 192,000 时采用最小档。没有用量信息时按基础档工作。
 
-新安装直接运行 `install` 即可。从旧版本升级时，在目标项目根目录执行以下命令可一次性清除之前手动设置的窗口上限，保留已有技能包和模型别名。
+新安装直接运行 `install` 即可。从旧版本升级时，在目标项目根目录执行以下命令可一次性清除之前手动设置的窗口上限，保留已有模型别名。此前启用过适配包时，请先参考上面的升级说明。
 
 ```sh
 "$OMV" install --mode auto --context auto

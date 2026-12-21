@@ -5,7 +5,7 @@ description: Review a change without editing it. Verify concrete defects, regres
 
 Keep this review read-only. Do not fix issues, write files, stage changes or run commands with side effects. Report in the user's language.
 
-Honor explicit review criteria and output groupings. For a Standards and Spec review, give separate read-only Oracle instances the relevant excerpts when permitted, then preserve both sections. Reuse existing evidence. Avoid duplicate reviews, write operations and nested swarms.
+Honor explicit review criteria and output groupings. When the user requests independent review angles, give separate read-only Oracle instances focused excerpts if permitted. Keep the results grouped as requested. Reuse existing evidence. Avoid duplicate reviews, write operations and nested swarms.
 
 OMV budget (128K tier). Concurrent readers at most 1. Target 1024 tokens per brief and 512 per result. Batch extra reviews. Pass focused excerpts and paths. Summarize decisions, failed checks and next steps between phases.
 

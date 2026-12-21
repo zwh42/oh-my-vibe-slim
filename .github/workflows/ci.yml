@@ -8,6 +8,10 @@ permissions:
   contents: read
 jobs:
   verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        edition: [core, with-packs]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -21,20 +25,24 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.14'
+      - name: Isolate core build from companion sources
+        if: matrix.edition == 'core'
+        run: mv extras "$RUNNER_TEMP/omv-unused-extras"
       - name: Test installer
         run: |
           test -z "$(gofmt -l *.go)"
+          if [ "${{ matrix.edition }}" = with-packs ]; then export GOFLAGS=-tags=packs; fi
           go vet ./...
           go test -race -cover ./...
       - name: Build and check the offline archive
         run: |
-          python scripts/release.py
+          python scripts/release.py ${{ matrix.edition == 'with-packs' && '--with-packs' || '' }}
           python tests/offline.py dist/*-offline.zip
       - name: Check packaged installer with Vibe CLI and a local scripted provider
         run: |
           python -m pip install --disable-pip-version-check mistral-vibe==3.2.7
           unzip -q dist/*-offline.zip -d dist
-          python tests/integration.py dist/*-offline/bin/omv-linux-amd64
+          python tests/integration.py dist/*-offline/bin/omv-linux-amd64 ${{ matrix.edition == 'with-packs' && '--with-packs' || '' }}
       - name: Check release version
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
@@ -43,7 +51,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: startsWith(github.ref, 'refs/tags/v')
         with:
-          name: offline
+          name: offline-${{ matrix.edition }}
           path: |
             dist/*-offline.zip
             dist/*-offline.zip.sha256
@@ -59,20 +67,19 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: offline
+          pattern: offline-*
+          merge-multiple: true
       - name: Publish verified offline bundle
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           sha256sum -c -- *-offline.zip.sha256
           cat > notes.md <<'NOTES'
-          Download the **offline.zip** asset and its SHA-256 checksum. The archive includes six standalone installers, a manual plugin payload, and English and Chinese instructions. The automatic source archives omit the binaries.
+          **Recommended** — download `oh-my-vibe-slim-1.4.0-offline.zip` and its checksum. This standalone core includes planning, implementation, review and adaptive context. No companion skills are bundled or required. Both editions include six native installers and English and Chinese documentation.
 
-          OMV now adapts on each turn. Run `install --mode auto --context auto` once to upgrade and clear previous limits. Open `/hooks` in a new Vibe session and check for `omv:context`. See [Adaptive context](https://github.com/zwh42/oh-my-vibe-slim/blob/v1.3.0/docs/adaptive-context.md) for the English guide.
+          Already using other Vibe skills? Invoke them explicitly with OMV. Only the optional `with-packs-offline.zip` edition embeds offline adaptations. Use that installer to keep previously selected packs, or use `install --with none` to migrate to core and remove OMV-managed packs.
 
-          Use `install --with all` to enable the optional pstack, Matt Pocock and Ponytail skill packs. Existing external skills can also be combined with OMV directly.
-
-          请下载 **offline.zip** 离线包和配套校验文件。解压后查看 README.zh-CN.md。插件安装无需联网，Vibe CLI 和模型需单独准备。默认每轮根据模型窗口和上下文用量自动调整。升级时可用 `install --mode auto --context auto` 清除旧的手动限制。可用 `install --with all` 离线添加九个可选技能。
+          推荐下载 `oh-my-vibe-slim-1.4.0-offline.zip` 和校验文件。独立核心版不包含也不依赖其他技能。需要保留旧版 OMV 适配包时选用 `with-packs` 扩展版。切换至核心版可显式使用 `install --with none` 移除 OMV 管理的适配包。用户自行安装的技能不受影响。
           NOTES
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "Oh My Vibe Slim $GITHUB_REF_NAME" --notes-file notes.md \

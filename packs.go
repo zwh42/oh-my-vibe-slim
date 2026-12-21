@@ -1,13 +1,22 @@
+//go:build packs
+
 package main
 
 import (
+	"embed"
 	"fmt"
 	"io/fs"
 	"slices"
 	"strings"
 )
 
+//go:embed extras
+var companions embed.FS
+
 var availablePacks = []string{"matt", "ponytail", "pstack"}
+
+const edition = "with-packs"
+const packHelp = "Replace optional skills with pstack,matt,ponytail, all or none."
 
 // The CLI accepts a complete selection, never a path. Absence of --with keeps
 // the previous selection. "none" explicitly restores the core distribution.
@@ -21,7 +30,7 @@ func selection(value string) ([]string, error) {
 	packs := strings.Split(value, ",")
 	for _, pack := range packs {
 		if !slices.Contains(availablePacks, pack) {
-			return nil, fmt.Errorf("unknown pack %q. Choose pstack,matt,ponytail, all or none", pack)
+			return nil, fmt.Errorf("unknown pack %q. %s", pack, packHelp)
 		}
 	}
 	slices.Sort(packs)
@@ -34,7 +43,7 @@ func addPacks(files map[string][]byte, packs []string) error {
 			return fmt.Errorf("invalid pack %q in receipt", pack)
 		}
 		prefix := "extras/" + pack
-		err := fs.WalkDir(bundle, prefix, func(path string, d fs.DirEntry, err error) error {
+		err := fs.WalkDir(companions, prefix, func(path string, d fs.DirEntry, err error) error {
 			if err != nil || d.IsDir() {
 				return err
 			}
@@ -42,7 +51,7 @@ func addPacks(files map[string][]byte, packs []string) error {
 			if _, exists := files[name]; exists {
 				return fmt.Errorf("duplicate managed file %s", name)
 			}
-			files[name], err = bundle.ReadFile(path)
+			files[name], err = companions.ReadFile(path)
 			return err
 		})
 		if err != nil {

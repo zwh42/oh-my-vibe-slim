@@ -52,7 +52,7 @@ func TestContextOptions(t *testing.T) {
 		t.Fatal(out)
 	}
 	missing(t, base)
-	execute(t, dir, "install", "--mode", "static", "--with", "all", "--context", "256K", "--context", "oracle=64000", "--context", "fixer=1M")
+	execute(t, dir, "install", "--mode", "static", "--context", "256K", "--context", "oracle=64000", "--context", "fixer=1M")
 	execute(t, dir, "install")
 	for path, want := range map[string]string{
 		primary:                            "omv:oracle use 512/320",
@@ -71,7 +71,7 @@ func TestContextOptions(t *testing.T) {
 	}
 	execute(t, dir, "install", "--context", "auto")
 	s, err := inspect(base)
-	if err != nil || len(s.Contexts) != 0 || len(s.Packs) != 3 || s.Models["oracle"] != "other" {
+	if err != nil || len(s.Contexts) != 0 || len(s.Packs) != 0 || s.Models["oracle"] != "other" {
 		t.Fatal(s, err)
 	}
 	// Persist a manual choice even if the fallback would generate identical bytes.

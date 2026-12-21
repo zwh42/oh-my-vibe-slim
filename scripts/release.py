@@ -1,5 +1,6 @@
 """Build the offline distribution. Developer tools: Go with vendored TOML and the Python standard library."""
 
+import argparse
 import hashlib
 import json
 import os
@@ -8,11 +9,19 @@ import tempfile
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument(
+    "--with-packs",
+    action="store_true",
+    help="build the optional offline edition with companion packs",
+)
+with_packs = parser.parse_args().with_packs
 root = Path(__file__).resolve().parents[1]
 dist = root / "dist"
 dist.mkdir(exist_ok=True)
 version = json.loads((root / "payload/plugins/omv/plugin.json").read_text())["version"]
-name = f"oh-my-vibe-slim-{version}-offline"
+variant = "-with-packs" if with_packs else ""
+name = f"oh-my-vibe-slim-{version}{variant}-offline"
 archive = dist / (name + ".zip")
 
 
@@ -40,6 +49,7 @@ def builds(folder):
                 [
                     "go",
                     "build",
+                    *(["-tags", "packs"] if with_packs else []),
                     "-trimpath",
                     "-buildvcs=false",
                     "-ldflags=-s -w",
@@ -73,7 +83,10 @@ with tempfile.TemporaryDirectory(dir=dist) as scratch:
         "CHANGELOG.md",
     ):
         files[doc] = (root / doc).read_bytes()
-    for folder_name, expected in [("payload", 7), ("extras", 15)]:
+    folders = [("payload", 7)]
+    if with_packs:
+        folders.append(("extras", 15))
+    for folder_name, expected in folders:
         count = 0
         for path in sorted((root / folder_name).rglob("*")):
             if path.is_symlink():

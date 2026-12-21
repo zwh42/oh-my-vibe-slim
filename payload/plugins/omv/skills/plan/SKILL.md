@@ -5,7 +5,7 @@ description: Build a read-only implementation plan with affected files, dependen
 
 Stay read-only. Do not create a plan file, run mutating commands or start a writer. Use the user's language. If the goal is absent, ask for it.
 
-When combined with an interview or prompt-sharpening skill, use its questions or revised brief first. Do not invent the user's answers. Pause at its decision boundary and preserve read-only scope. Reuse prior decisions when continuing.
+Plan directly from the request and available evidence. If the user supplied an interview or revised brief, use it first. Do not invent the user's answers. Pause at its decision boundary and preserve read-only scope. Reuse prior decisions when continuing.
 
 OMV budget (128K tier). Concurrent readers at most 1. Target 1024 tokens per brief and 512 per result. Batch extra reviews. Pass focused excerpts and paths. Summarize decisions, failed checks and next steps between phases.
 

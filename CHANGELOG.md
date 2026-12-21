@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.4.0 · 2026-12-21
+
+- Ship a standalone core. Planning, implementation, review and per-turn budgets work without third-party skills. Core builds and release packaging work with the entire `extras/` directory absent.
+- Keep direct composition with user-installed skills. The separate `with-packs` archive preserves the optional offline adaptations and `--with all` command.
+- Protect existing packs during upgrades. Use the optional installer to retain them or explicitly select `--with none` to switch to core.
+- Test both editions offline and run the core Vibe workflows in an isolated environment before introducing external skill fixtures.
+
 ## 1.3.0 · 2026-12-21
 
 - Adjust OMV budgets at the start of each turn using Vibe's current model and last reported context usage. The installer enables auto mode by default.

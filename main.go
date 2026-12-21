@@ -18,7 +18,7 @@ import (
 	"unicode/utf8"
 )
 
-//go:embed payload extras
+//go:embed payload
 var bundle embed.FS
 
 const (
@@ -50,7 +50,7 @@ Default: the current project's .vibe directory. --user selects VIBE_HOME
 or ~/.vibe. No network access, dependencies, or edits to config.toml.
 
 Install options:
-  --with PACKS          Replace optional skills: pstack,matt,ponytail, all or none.
+  --with PACKS          ` + packHelp + `
   --plugin-only         Omit the optional omv primary agent on a fresh install.
   --model ROLE=ALIAS    Use a configured Vibe model (omv, oracle, fixer).
                         Repeat for more roles. ROLE= restores inheritance.
@@ -113,7 +113,7 @@ func run(args []string, out io.Writer) error {
 	cmd := args[0]
 	switch cmd {
 	case "version", "--version":
-		fmt.Fprintf(out, "omv %s (Mistral Vibe CLI %s)\n", version(), target)
+		fmt.Fprintf(out, "omv %s %s (Mistral Vibe CLI %s)\n", version(), edition, target)
 		return nil
 	case "install", "uninstall", "doctor":
 	default:
@@ -181,7 +181,7 @@ func run(args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "OMV %s  |  Vibe CLI %s  |  %s\n", version(), target, base)
+	fmt.Fprintf(out, "OMV %s %s  |  Vibe CLI %s  |  %s\n", version(), edition, target, base)
 	if err := checkDirs(base); err != nil {
 		return err
 	}

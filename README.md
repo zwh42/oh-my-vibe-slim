@@ -12,7 +12,11 @@ OMV adds three workflows to **Mistral Vibe CLI 3.2.7**. Ask for a read-only plan
 
 ## Install offline
 
-Download **oh-my-vibe-slim-1.3.0-offline.zip** and its **.sha256** file from Releases. GitHub's auto-generated source archives omit the executables. Transfer both files to the target machine. On macOS run `shasum -a 256 -c oh-my-vibe-slim-1.3.0-offline.zip.sha256` before extracting. On Linux use `sha256sum -c`. On Windows compare `Get-FileHash` with the checksum. The extracted archive also includes per-file SHA256SUMS.
+**Choose the standalone core for normal use.** It contains all three workflows, both specialists and the adaptive context hook. It builds and runs without third-party skills. The core installer never downloads, scans for or enables companion packs. Existing Vibe skills remain available when explicitly requested.
+
+If a previous OMV installation enabled optional packs, run the core installer with `install --with none` to remove only OMV-managed copies. The installer stops before changing files if you omit that choice. To retain those packs, upgrade with the separate `with-packs` edition. Both editions preserve model and context choices.
+
+Download **oh-my-vibe-slim-1.4.0-offline.zip** and its **.sha256** file from Releases. GitHub's auto-generated source archives omit the executables. Transfer both files to the target machine. On macOS run `shasum -a 256 -c oh-my-vibe-slim-1.4.0-offline.zip.sha256` before extracting. On Linux use `sha256sum -c`. On Windows compare `Get-FileHash` with the checksum. The extracted archive also includes per-file SHA256SUMS.
 
 | Platform | Apple Silicon or ARM64 | Intel or AMD x64 |
 | --- | --- | --- |
@@ -35,13 +39,13 @@ On Windows, for example, run `./bin/omv-windows-amd64.exe install --project C:\w
 
 Start a **new session** in a trusted project. Check `/plugins` for `omv` and type `/omv:` to list workflows. Vibe can load the skills without selecting the primary agent. The default installation target is the current project's `.vibe/`. For a user installation, use `--user` instead of `--project DIR` on every command. It respects `VIBE_HOME`, falling back to `~/.vibe`.
 
-**Offline scope.** Each executable embeds all seven core files and all optional packs and runs alone. No downloads, background services, package managers, Go, Python, Node, external MCP servers or API keys are required to install. Vibe itself, model weights and inference services are separate. For offline inference, configure an existing local model with tool calling in Vibe and check the host's network settings. OMV does not enforce host network isolation.
+**Offline scope.** Core executables embed the seven core files. The optional edition also embeds the companion packs. Each executable works by itself. No downloads, background services, package managers, Go, Python, Node, external MCP servers or API keys are required to install. Vibe itself, model weights and inference services are separate. For offline inference, configure an existing local model with tool calling in Vibe and check the host's network settings. OMV does not enforce host network isolation.
 
 ## Combine skills
 
 Already using other skills? Keep them in place. In a trusted project, Vibe can resolve a leading slash command and additional slash mentions in the same prompt. Use **exact names shown by your Vibe session**, separated by spaces. For example, if your session lists the native pstack plugin and a local Ponytail skill, try `/omv:deepwork /pstack:tdd /ponytail Fix the empty-filter regression`. Bare `/tdd` might be another author's skill. OMV never rewrites shared skill folders or requires the optional packs.
 
-For a machine without those skills, enable the offline adaptations from the extracted release. Use the same target as the original install.
+**Optional offline adaptations.** Only if you want the nine extra commands below, download `oh-my-vibe-slim-1.4.0-with-packs-offline.zip` and its checksum. Use the installer from that archive in place of the core executable. Check the edition with `"$OMV" version`. Select the same installation target as before.
 
 ```sh
 "$OMV" install --project "$PROJECT" --with all
@@ -63,13 +67,13 @@ Start a fresh session. Each line below is an independent example.
 /omv:review /omv:ponytail-review Check the patch for unnecessary complexity
 ```
 
-- The core stays small by default. `--with pstack,matt` selects exactly two packs, `--with all` selects three, and `--with none` removes the extras. Omitting the flag preserves your selection on upgrade. `doctor` lists the installed OMV commands.
+- In the optional edition, `--with pstack,matt` selects exactly two packs, `--with all` selects three, and `--with none` removes the extras. Omitting the flag preserves your selection on upgrade. `doctor` lists the installed OMV commands.
 - All nine companion skills require explicit invocation. Use one TDD method per task. To end Ponytail mode, say “stop ponytail”. OMV keeps one coordinator and passes relevant constraints to workers. The parent handles tests. Read-only scopes still apply. A skill cannot grant approval or add a missing host feature.
-- These are selected Markdown adaptations with namespaced commands and local references. They do not include upstream installers, network services, platform-specific agents or session hooks. The MIT notices and exact revisions are bundled for [pstack](extras/pstack/licenses/pstack.txt), [Matt Pocock](extras/matt/licenses/matt.txt) and [Ponytail](extras/ponytail/licenses/ponytail.txt). Existing external skills may have their own prerequisites.
+- These are selected Markdown adaptations with namespaced commands and local references. They do not include upstream installers, network services, platform-specific agents or session hooks. The optional archive bundles the MIT notices and exact revisions for [pstack](https://github.com/zwh42/oh-my-vibe-slim/blob/v1.4.0/extras/pstack/licenses/pstack.txt), [Matt Pocock](https://github.com/zwh42/oh-my-vibe-slim/blob/v1.4.0/extras/matt/licenses/matt.txt) and [Ponytail](https://github.com/zwh42/oh-my-vibe-slim/blob/v1.4.0/extras/ponytail/licenses/ponytail.txt). Existing external skills may have their own prerequisites.
 
 ### Manual installation
 
-Copy `payload/plugins/omv/` into the project's `.vibe/plugins/omv/`. Optionally copy `payload/agents/omv.toml` into `.vibe/agents/omv.toml`. Create missing parents, stop on name conflicts and leave the files in place. Remove only those copies to uninstall. For each optional pack, also merge its `extras/<pack>/skills` and `licenses` directories into `.vibe/plugins/omv/` without replacing existing files. Manual installations have no receipt and must be managed manually.
+Copy `payload/plugins/omv/` into the project's `.vibe/plugins/omv/`. Optionally copy `payload/agents/omv.toml` into `.vibe/agents/omv.toml`. Create missing parents, stop on name conflicts and leave the files in place. Remove only those copies to uninstall. In the optional archive, for each requested pack also merge its `extras/<pack>/skills` and `licenses` directories into `.vibe/plugins/omv/` without replacing existing files. Manual installations have no receipt and must be managed manually.
 
 ## Context windows
 
@@ -85,7 +89,7 @@ Copy `payload/plugins/omv/` into the project's `.vibe/plugins/omv/`. Optionally 
 
 OMV reads the active model from the local session index and looks up its window from local configuration, cached model metadata or known Mistral IDs. Unknown windows use the 128K tier. When reported context usage reaches 50%, OMV steps down one tier. At 75% it uses the smallest tier. It can move back up when usage falls. Each handoff takes the smaller budget of the two roles. These are instructions to the model. Vibe controls compaction and enforces its own limits.
 
-From the project root, use the following command once to upgrade an older installation and clear any manual limits. Existing skill packs and model assignments are preserved.
+From the project root, use the following command once to upgrade an older installation and clear any manual limits. Model assignments are preserved. If you enabled packs, follow the upgrade instructions above.
 
 ```sh
 "$OMV" install --mode auto --context auto
@@ -126,9 +130,11 @@ From a source checkout use Go 1.24+ and Python 3.12+ with the vendored Go TOML p
 go test ./...
 go vet ./...
 python3 scripts/release.py
-python3 tests/offline.py dist/oh-my-vibe-slim-1.3.0-offline.zip
+python3 tests/offline.py dist/oh-my-vibe-slim-1.4.0-offline.zip
 go build -o dist/omv .
 python3 tests/integration.py
 ```
+
+The default build and release commands work without the `extras/` directory. For the optional edition use `go test -tags packs ./...` and `python3 scripts/release.py --with-packs`. To test that edition with Vibe, pass its binary path followed by `--with-packs` to `tests/integration.py`.
 
 The installer includes the Go runtime. See [Go license](GO-LICENSE.txt) and [TOML license](vendor/github.com/BurntSushi/toml/COPYING). The offline ZIP includes both license texts.

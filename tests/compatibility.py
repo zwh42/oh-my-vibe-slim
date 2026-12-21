@@ -7,7 +7,7 @@ PROMPT_MARKER = "OMV_COMPAT_FIXTURE"
 MANUAL_ONLY = "omv:pstack-tdd"
 
 
-def exercise(home, project, manage, invoke, check):
+def exercise(home, project, manage, invoke, check, with_packs):
     # Stand-ins have deliberately distinct content. No user directories are read.
     pstack = home / ".vibe/plugins/pstack"
     paths = {
@@ -31,7 +31,8 @@ def exercise(home, project, manage, invoke, check):
     for path, text in fixtures.items():
         path.write_text(text)
 
-    manage("install", "--with", "all")
+    if with_packs:
+        manage("install", "--with", "all")
     manage("doctor")
     skills = project / ".vibe/plugins/omv/skills"
     groups = [
@@ -39,6 +40,8 @@ def exercise(home, project, manage, invoke, check):
         ["omv:plan", "omv:pstack-sharpen", "omv:matt-grilling", "omv:ponytail-audit"],
         ["omv:review", "omv:pstack-prove", "omv:matt-code-review", "omv:ponytail-review"],
     ]
+    if not with_packs:
+        groups = [["omv:deepwork", *paths], ["omv:plan", "tdd"], ["omv:review", "review"]]
     for names in groups:
         prompt = " ".join("/" + name for name in names) + " " + PROMPT_MARKER
         calls = invoke(prompt)
@@ -53,6 +56,12 @@ def exercise(home, project, manage, invoke, check):
                 marker = skill.read_text().split("\n---\n", 1)[1].strip()[:65]
             if marker not in user:
                 raise RuntimeError(f"Wrong body for {name}")
+        if not with_packs:
+            check(
+                "OMV turn budget" in user and not (skills / "matt-tdd").exists(),
+                "standalone OMV composes with an explicit external skill without adapters",
+            )
+            continue
         results = [m["content"] for m in calls[-1] if m["role"] == "tool"]
         check(
             len(results) == 1
@@ -61,11 +70,12 @@ def exercise(home, project, manage, invoke, check):
             "manual-only skill is hidden from autonomous tool calls",
         )
 
-    manage("install", "--with", "none")
-    check(
-        not (skills / "matt-tdd").exists() and (skills / "deepwork").exists(),
-        "pack removal kept core skills",
-    )
+    if with_packs:
+        manage("install", "--with", "none")
+        check(
+            not (skills / "matt-tdd").exists() and (skills / "deepwork").exists(),
+            "pack removal kept core skills",
+        )
     manage("uninstall")
     check(
         all(p.read_text() == s for p, s in fixtures.items()),

@@ -27,6 +27,7 @@ def verify(condition, label):
 def run(archive):
     expected, filename = Path(str(archive) + ".sha256").read_text().strip().split("  ", 1)
     verify(filename == archive.name and digest(archive.read_bytes()) == expected, "ZIP checksum")
+    with_packs = archive.name.endswith("-with-packs-offline.zip")
     system = platform.system().lower()
     arch = {"arm64": "arm64", "aarch64": "arm64", "x86_64": "amd64", "amd64": "amd64"}[
         platform.machine().lower()
@@ -50,6 +51,25 @@ def run(archive):
             for path in entries
             if path.startswith("extras/")
         }
+        if not with_packs:
+            programs = [path for path in entries if path.startswith("bin/")]
+            verify(
+                not extras
+                and len(programs) == 6
+                and all(
+                    all(
+                        marker not in z.read(prefix + path).lower()
+                        for marker in (
+                            b"pstack-tdd",
+                            b"matt-tdd",
+                            b"ponytail-review",
+                            b"matt pocock",
+                        )
+                    )
+                    for path in programs
+                ),
+                "core archive and all six executables are free of companion skills",
+            )
         payload = {p[8:]: z.read(prefix + p) for p in entries if p.startswith("payload/")}
         verify(
             len(payload) == 7
@@ -148,19 +168,31 @@ def run(archive):
         )
         plugin = root / "plugins/omv"
         verify(len(list(plugin.rglob("SKILL.md"))) == 3, "packs are opt-in")
-        omv("install", "--mode", "auto", "--with", "all")
-        omv("doctor")
-        verify(
-            len(extras) == 15
-            and all((plugin / path).read_bytes() == b for path, b in extras.items()),
-            "all optional skills, references and licenses installed from the binary",
-        )
-        verify(len(list(plugin.rglob("SKILL.md"))) == 12, "three core and nine companion skills")
-        omv("install", "--with", "none")
-        verify(
-            len(list(plugin.rglob("SKILL.md"))) == 3 and "local/review" in oracle.read_text(),
-            "removing optional packs preserves core and model choices",
-        )
+        if with_packs:
+            omv("install", "--mode", "auto", "--with", "all")
+            omv("doctor")
+            verify(
+                len(extras) == 15
+                and all((plugin / path).read_bytes() == b for path, b in extras.items()),
+                "all optional skills, references and licenses installed from the binary",
+            )
+            verify(
+                len(list(plugin.rglob("SKILL.md"))) == 12, "three core and nine companion skills"
+            )
+            omv("install", "--with", "none")
+            verify(
+                len(list(plugin.rglob("SKILL.md"))) == 3 and "local/review" in oracle.read_text(),
+                "removing optional packs preserves core and model choices",
+            )
+        else:
+            omv("install", "--mode", "auto")
+            omv("doctor")
+            verify(
+                sorted(p.parent.name for p in plugin.rglob("SKILL.md"))
+                == ["deepwork", "plan", "review"]
+                and not (plugin / "licenses").exists(),
+                "core upgrade and runtime require only the three built-in workflows",
+            )
         omv("uninstall")
         verify(
             not any(p.is_file() for p in root.rglob("*")) and not (base / "user").exists(),
