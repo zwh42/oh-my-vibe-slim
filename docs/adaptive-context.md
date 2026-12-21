@@ -1,0 +1,103 @@
+# Adaptive context in Oh My Vibe Slim
+
+OMV 1.3.0 adjusts the amount of work handed to agents at the start of each turn. The default mode is `auto`. It works offline with Mistral Vibe CLI 3.2.7. Vibe handles conversation compaction and the provider's actual input limit.
+
+## Start here
+
+Download the [offline release](https://github.com/zwh42/oh-my-vibe-slim/releases/latest), verify the checksum and extract it. From the extracted directory, choose the [binary for your platform](../README.md#install-offline). This example uses Apple Silicon.
+
+```sh
+OMV="$PWD/bin/omv-darwin-arm64"
+PROJECT="$HOME/Projects/my-app"
+"$OMV" install --project "$PROJECT"
+"$OMV" doctor --project "$PROJECT"
+cd "$PROJECT"
+vibe --agent omv
+```
+
+In a trusted project, open `/hooks` and look for `omv:context`. Try `/omv:plan Explain how the test runner discovers tests`. For user-wide installs, use `--user` on every installer command in place of `--project "$PROJECT"`.
+
+**Upgrading from 1.2.0.** Run the new installer once and start a fresh session. Existing model aliases, manual limits and optional packs are retained. Use the following command for fully automatic sizing if you previously set limits. It also switches a static install back to auto.
+
+```sh
+"$OMV" install --project "$PROJECT" --mode auto --context auto
+```
+
+## What changes during a session
+
+A [Vibe pre_agent hook](https://docs.mistral.ai/vibe/code/cli/hooks) runs before the model sees a turn. For the OMV primary agent, Fixer and Oracle it adds short, numeric instructions. When using another primary agent, OMV adds them only for an explicit `/omv:plan`, `/omv:deepwork` or `/omv:review` request. You can keep using your existing skills, including pstack, Matt Pocock and Ponytail.
+
+| Model window in tokens | Concurrent readers | Target tokens per brief | Target tokens per result |
+| --- | ---: | ---: | ---: |
+| Below 128,000 | 1 | 512 | 320 |
+| 128,000–255,999 | 1 | 1,024 | 512 |
+| 256,000–511,999 | 2 | 2,048 | 1,024 |
+| 512,000–999,999 | 3 | 4,096 | 1,536 |
+| 1,000,000 and above | 4 | 6,144 | 2,048 |
+
+Each handoff uses the smaller budget of the two participants. On a 256K coordinator with a 128K Oracle, two read-only investigations can run at once. The Oracle brief targets 1,024 tokens and its response targets 512. The coordinator still uses a single writer.
+
+OMV compares the last reported context usage with the role's working window. It ignores cumulative billing totals.
+
+| Last reported usage | Action | Example for 256,000 tokens |
+| --- | --- | --- |
+| Below 50% or unavailable | Use the base tier | Up to 2 readers, 2,048 / 1,024 tokens |
+| 50% to below 75% | Step down one tier | 1 reader, 1,024 / 512 tokens |
+| 75% and above | Use the smallest tier | 1 reader, 512 / 320 tokens |
+
+A later turn can move back up after Vibe compacts the conversation. Each turn uses a fresh calculation. OMV does not count the pending message or adjust in the middle of a tool call. Concurrency and lengths are instructions to the model. They do not truncate output or enforce quotas.
+
+## Switching models
+
+To try two windows on the same installation, replace the aliases below with models already configured in Vibe. Run each command from the project root for a new session.
+
+```sh
+vibe --agent omv --model small-local
+vibe --agent omv --model wide-local
+```
+
+OMV follows the model Vibe records for the session, including changes visible in its local session index at the next turn. No reinstall is needed. A model's maximum window and the remaining space in the conversation are separate inputs.
+
+1. For model identity, the session's active alias wins. If missing, OMV uses the role's configured alias or the inherited model. Local defaults come from `VIBE_ACTIVE_MODEL` or `active_model`.
+2. For the window, OMV prefers the model's explicit `max_context_length`, then a matching model card cached in the session, then selected versioned Mistral IDs known to the targeted CLI. It reads user `config.d/*.toml`, user `config.toml` and the working directory's `.vibe/config.toml` in that order. It never probes a provider.
+3. Unknown models use the 128K tier unless you supply a working window. If a local server runs a smaller window than its model card advertises, set the real `max_context_length` in Vibe or set an OMV limit.
+4. With unavailable session metadata, OMV uses local settings and skips usage-based reductions. A disabled or failed hook leaves the text fallback in the plugin. The fallback uses the 128K tier.
+
+Example Vibe model entry for a provider already named `local`. Set the name and window to the values your server actually supports.
+
+```toml
+[[models]]
+name = "my-code-model"
+alias = "small-local"
+provider = "local"
+max_context_length = 262144
+```
+
+## Overrides and static installations
+
+Run the examples from the project root. Each is independent.
+
+```sh
+# Cap the coordinator and its inherited model at 256,000 tokens.
+"$OMV" install --context 256k
+
+# Use a smaller review model with a separate working window.
+"$OMV" install --model oracle=review --context oracle=128k
+
+# Clear one role's manual limit.
+"$OMV" install --context oracle=auto
+
+# Turn off hooks and compute fixed budgets once.
+"$OMV" install --mode static
+```
+
+Use decimal K/M or an exact count from 16,000 to 100,000,000. The smaller known model window always wins. Limits survive upgrades. Changing a role's `--model` assignment clears that role's previous manual limit unless you supply a new one. `--context auto` clears all limits. `--mode auto` enables turn-by-turn adaptation. The two flags are independent.
+
+In auto mode, Vibe manages [native compaction](https://docs.mistral.ai/vibe/code/cli/configuration-reference) so a model switch cannot leave an OMV threshold designed for a larger window. Static mode retains the 1.2 behavior for eligible custom models. For an explicitly named non-Mistral provider model with a known window of at least 16K, OMV can set a per-alias threshold of 62.5% of the budget, subject to Vibe's minimum and a 400,000 cap. Existing global and model thresholds are preserved. Project installs only emit aliases defined in that project or explicitly selected with `--model`. Plugin-only installs leave compaction to Vibe. Rerun the static installer when the model changes.
+
+## Local files and troubleshooting
+
+- `doctor` verifies the installation and previews the base tiers from local configuration. Runtime overrides and session usage are visible only at turn time. Check `/hooks` in a new session if a workflow seems stuck at its fallback.
+- Auto mode installs `ai.mistral.vibe/hooks.toml`, `omv-context.json` and a platform-specific copy of the OMV executable under `plugins/omv/`. No additional interpreter, network service or background process is needed. The hook runs in Vibe's plugin working directory. On macOS and Linux its command references the installed executable by absolute path because Vibe removes executable permissions from the session copy. Rerun `install` after moving the project. Keep the executable and machine-specific paths out of source control. Use static mode for a text-only deployment.
+- The hook receives Vibe's standard event, which includes prompt text. It checks for OMV workflow names, reads the local configuration and the current or parent session's `listing-summary.json`, and returns budget instructions. It never stores prompts, opens transcript journals, sends network requests, changes approvals or rewrites the user's message. The session index format is specific to Vibe 3.2.7.
+- If you copied the portable payload manually, it contains no hook. Back up and remove those manual copies before using the managed installer. The installer refuses to overwrite unknown or modified files.

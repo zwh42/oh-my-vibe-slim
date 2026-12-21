@@ -52,7 +52,7 @@ func TestContextOptions(t *testing.T) {
 		t.Fatal(out)
 	}
 	missing(t, base)
-	execute(t, dir, "install", "--with", "all", "--context", "256K", "--context", "oracle=64000", "--context", "fixer=1M")
+	execute(t, dir, "install", "--mode", "static", "--with", "all", "--context", "256K", "--context", "oracle=64000", "--context", "fixer=1M")
 	execute(t, dir, "install")
 	for path, want := range map[string]string{
 		primary:                            "omv:oracle use 512/320",
@@ -99,7 +99,7 @@ auto_compact_threshold=50000
 	write(t, filepath.Join(home, "config.toml"), `[models.private]
 max_context_length=512000
 `)
-	out := execute(t, dir, "install", "--model", "oracle=worker")
+	out := execute(t, dir, "install", "--mode", "static", "--model", "oracle=worker")
 	base := filepath.Join(dir, ".vibe")
 	main := filepath.Join(base, primary)
 	if !strings.Contains(out, "tier 512K") || strings.Contains(read(t, main), "[[models]]") ||
@@ -142,7 +142,7 @@ max_context_length=256000
 func TestVibeModels(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("VIBE_ACTIVE_MODEL", "mistral-large-4-0")
-	out := execute(t, dir, "install", "--model", "oracle=mistral-medium-3-5")
+	out := execute(t, dir, "install", "--mode", "static", "--model", "oracle=mistral-medium-3-5")
 	if !strings.Contains(out, "omv = 1048576") || !strings.Contains(out, "oracle = 262144") {
 		t.Fatal(out)
 	}
@@ -163,7 +163,7 @@ func TestPluginBudget(t *testing.T) {
 	write(t, filepath.Join(base, "config.toml"), `active_model="local"
 models=[{name="local", provider="test",max_context_length=262144}]
 `)
-	out := execute(t, dir, "install", "--plugin-only")
+	out := execute(t, dir, "install", "--mode", "static", "--plugin-only")
 	missing(t, filepath.Join(base, primary))
 	if !strings.Contains(out, "262144 (config)") || strings.Contains(out, "compact 163840") {
 		t.Fatal(out)

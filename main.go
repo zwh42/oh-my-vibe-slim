@@ -54,7 +54,8 @@ Install options:
   --plugin-only         Omit the optional omv primary agent on a fresh install.
   --model ROLE=ALIAS    Use a configured Vibe model (omv, oracle, fixer).
                         Repeat for more roles. ROLE= restores inheritance.
-  --context [ROLE=]N    Window in tokens (e.g. 256k, oracle=128k, 1m).
+  --mode auto|static    Adjust per turn (default) or freeze at install time.
+  --context [ROLE=]N    Working window in tokens (e.g. 256k, oracle=128k, 1m).
                         auto clears all overrides. ROLE=auto clears one.
   --dry-run             Check for conflicts without writing (also uninstall).
 
@@ -125,10 +126,18 @@ func run(args []string, out io.Writer) error {
 	only, dry := false, false
 	changes := aliases{}
 	contextChanges := windows{}
+	mode := ""
 	var selected []string
 	var explicit bool
 	if cmd == "install" {
 		flags.BoolVar(&only, "plugin-only", false, "omit primary agent")
+		flags.Func("mode", "budget mode", func(value string) error {
+			if value != "auto" && value != "static" {
+				return errors.New("expected auto or static")
+			}
+			mode = value
+			return nil
+		})
 		flags.Func("context", "context window", contextChanges.set)
 		flags.Var(changes, "model", "role=alias")
 		flags.Func("with", "optional skill packs", func(value string) error {
@@ -219,11 +228,17 @@ func run(args []string, out io.Writer) error {
 		if !explicit {
 			selected = prev.Packs
 		}
+		if mode == "" {
+			mode = prev.Mode
+		}
 		maps.Copy(manual, prev.Contexts)
 		models = prev.Models
 		if models == nil {
 			models = aliases{}
 		}
+	}
+	if mode == "" {
+		mode = "auto"
 	}
 	for role, value := range changes {
 		if models[role] != value {
@@ -246,7 +261,7 @@ func run(args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if err := configure(files, base, *user, only, models, manual, out); err != nil {
+	if err := configure(files, base, *user, only, models, manual, mode, out); err != nil {
 		return err
 	}
 	if err := addPacks(files, selected); err != nil {
@@ -255,6 +270,7 @@ func run(args []string, out io.Writer) error {
 	next := record(files, only, models)
 	next.Packs = selected
 	next.Contexts = manual
+	next.Mode = mode
 	if len(selected) > 0 {
 		fmt.Fprintln(out, "Optional skill packs:", strings.Join(selected, ", "))
 	} else {
@@ -310,6 +326,10 @@ func run(args []string, out io.Writer) error {
 }
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "context-hook" {
+		hook(os.Stdin, os.Stdout)
+		return
+	}
 	if err := run(os.Args[1:], os.Stdout); err != nil {
 		fmt.Fprintln(os.Stderr, "omv:", err)
 		os.Exit(1)

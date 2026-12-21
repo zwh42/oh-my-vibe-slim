@@ -1,8 +1,8 @@
 # Oh My Vibe Slim
 
-[简体中文](README.zh-CN.md) · [Offline release](https://github.com/zwh42/oh-my-vibe-slim/releases/latest) · [Changelog](CHANGELOG.md)
+[Adaptive context](docs/adaptive-context.md) · [简体中文](README.zh-CN.md) · [Offline release](https://github.com/zwh42/oh-my-vibe-slim/releases/latest) · [Changelog](CHANGELOG.md)
 
-OMV adds three workflows to **Mistral Vibe CLI 3.2.7**. Ask for a read-only plan, implement in small phases with one writer, or review an existing diff. The optional `omv` primary agent coordinates the work. The plugin runs inside Vibe using TOML, JSON and Markdown.
+OMV adds three workflows to **Mistral Vibe CLI 3.2.7**. Ask for a read-only plan, implement in small phases with one writer, or review an existing diff. The optional `omv` primary agent coordinates the work. A bundled local hook adjusts reader concurrency and handoff sizes to the active model and session usage.
 
 | In a Vibe session | Intended behavior |
 | --- | --- |
@@ -12,7 +12,7 @@ OMV adds three workflows to **Mistral Vibe CLI 3.2.7**. Ask for a read-only plan
 
 ## Install offline
 
-Download **oh-my-vibe-slim-1.2.0-offline.zip** and its **.sha256** file from Releases. GitHub's auto-generated source archives omit the executables. Transfer both files to the target machine. On macOS run `shasum -a 256 -c oh-my-vibe-slim-1.2.0-offline.zip.sha256` before extracting. On Linux use `sha256sum -c`. On Windows compare `Get-FileHash` with the checksum. The extracted archive also includes per-file SHA256SUMS.
+Download **oh-my-vibe-slim-1.3.0-offline.zip** and its **.sha256** file from Releases. GitHub's auto-generated source archives omit the executables. Transfer both files to the target machine. On macOS run `shasum -a 256 -c oh-my-vibe-slim-1.3.0-offline.zip.sha256` before extracting. On Linux use `sha256sum -c`. On Windows compare `Get-FileHash` with the checksum. The extracted archive also includes per-file SHA256SUMS.
 
 | Platform | Apple Silicon or ARM64 | Intel or AMD x64 |
 | --- | --- | --- |
@@ -73,19 +73,7 @@ Copy `payload/plugins/omv/` into the project's `.vibe/plugins/omv/`. Optionally 
 
 ## Context windows
 
-Run `install` to size the workflow from local model settings. To budget for a 256K window, run these commands from the project root. Add `--dry-run` to the first line to preview the result.
-
-```sh
-"$OMV" install --context 256k
-"$OMV" doctor
-vibe --agent omv
-```
-
-For a 1M coordinator and a 128K reviewer, substitute your configured aliases.
-
-```sh
-"$OMV" install --model omv=lead --model oracle=review --context 1m --context oracle=128k
-```
+**OMV adjusts automatically on each turn.** Use the normal installer, open a fresh Vibe session and check `/hooks` for `omv:context`. Changing the model does not require reinstalling. See the [English guide to adaptive context](docs/adaptive-context.md) for model setup, examples, privacy and troubleshooting.
 
 | Window in tokens | Concurrent readers | Brief target | Result target |
 | --- | ---: | ---: | ---: |
@@ -95,13 +83,17 @@ For a 1M coordinator and a 128K reviewer, substitute your configured aliases.
 | 512K to below 1M | 3 | 4,096 | 1,536 |
 | 1M or more | 4 | 6,144 | 2,048 |
 
-The primary agent and core skills ask the model to batch read-only work, pass focused excerpts and paths, and summarize decisions and failures between phases. Each handoff uses the smaller budget of the two roles. Counts and lengths are prompt guidance. OMV does not truncate output. All tiers keep one writer and the same optional packs. Manual file copies use the 128K tier.
+OMV reads the active model from the local session index and looks up its window from local configuration, cached model metadata or known Mistral IDs. Unknown windows use the 128K tier. When reported context usage reaches 50%, OMV steps down one tier. At 75% it uses the smallest tier. It can move back up when usage falls. Each handoff takes the smaller budget of the two roles. These are instructions to the model. Vibe controls compaction and enforces its own limits.
 
-**Overrides.** `--context 256k` means `--context omv=256000`. Supply exact counts such as `262144` or decimal K/M from 16K through 100M. A known smaller model window wins. These settings cannot expand a provider's context. Children on the same model inherit the coordinator's budget by default. Reinstalling retains overrides unless you change that role's alias. Use `install --context oracle=auto` to clear one role or `install --context auto` to clear all.
+From the project root, use the following command once to upgrade an older installation and clear any manual limits. Existing skill packs and model assignments are preserved.
 
-**Discovery.** The installer reads the user Vibe directory's `config.d/*.toml` in order, then `config.toml`, then the target project's `.vibe/config.toml` for project installs. It matches `--model`, `VIBE_ACTIVE_MODEL` or `active_model` against local `max_context_length`. It also recognizes selected versioned Mistral IDs such as `mistral-large-4-0`. Unknown windows use the 128K tier. There is no network probe. Live model choices, organization policies, remaining session capacity and remote limits can differ. After changing models or windows, rerun `install` and start a new session. Use `doctor` to preview budgets and check for drift.
+```sh
+"$OMV" install --mode auto --context auto
+"$OMV" doctor
+vibe --agent omv
+```
 
-**Vibe compaction.** For local custom models with an explicit name, non-Mistral provider and window of at least 16K, the primary agent can set [Vibe's compaction threshold](https://docs.mistral.ai/vibe/code/cli/configuration-reference) per alias. It uses 62.5% of the budget window up to 400,000, subject to Vibe's minimum. Shared aliases take the lowest threshold. A window of 256,000 gives 160,000 and 262,144 gives 163,840. A project only receives aliases declared there or explicitly selected with `--model`. Existing global or per-model thresholds take priority. Built-ins, unknown windows and `--plugin-only` also leave compaction to Vibe, shown as `compact Vibe`. OMV never edits the original settings.
+For optional caps use `install --context 256k --context oracle=128k`. Auto mode includes a local helper executable. Keep the generated files local and rerun the installer if you move the project. For a text-only installation use `install --mode static`. Static mode freezes budgets at install time and retains the 1.2 per-alias compaction settings. Manual file copies use the 128K fallback.
 
 ## Models and maintenance
 
@@ -116,7 +108,7 @@ The bundled agents inherit the session model by default. To assign existing Vibe
 ```
 
 - `--model omv=ALIAS` selects the primary model. An empty value restores inheritance. Vibe validates model availability when starting the session.
-- `install --plugin-only` omits the primary agent. Uninstall first to switch modes. Rerun `install` to upgrade, retaining model choices. Use `install --dry-run` to check conflicts first.
+- `install --plugin-only` omits the primary agent. Uninstall first to add or remove the primary agent. Rerun `install` to upgrade, retaining model choices. Use `install --dry-run` to check conflicts first.
 - The installer manages `plugins/omv/`, optional `agents/omv.toml` and `.omv-slim.json` under the selected Vibe directory. It leaves `config.toml`, credentials, approvals and other plugins alone. It refuses modified or unmanaged files. Back up local edits and restore the original managed files before retrying. Keep the receipt with managed installations.
 - `doctor` checks local integrity against this bundle. It does not launch Vibe. If interrupted, ensure no installer is active, inspect any `.omv-stage-*` backups, recover files as needed and remove the empty `.omv-slim.lock` directory before retrying.
 
@@ -134,7 +126,7 @@ From a source checkout use Go 1.24+ and Python 3.12+ with the vendored Go TOML p
 go test ./...
 go vet ./...
 python3 scripts/release.py
-python3 tests/offline.py dist/oh-my-vibe-slim-1.2.0-offline.zip
+python3 tests/offline.py dist/oh-my-vibe-slim-1.3.0-offline.zip
 go build -o dist/omv .
 python3 tests/integration.py
 ```

@@ -59,7 +59,7 @@ func TestLifecycle(t *testing.T) {
 	for _, p := range unrelated {
 		write(t, filepath.Join(base, p), "user-data")
 	}
-	execute(t, dir, "install")
+	execute(t, dir, "install", "--mode", "static")
 	execute(t, dir, "doctor")
 	want, err := render(false, nil)
 	if err != nil || len(want) != 7 {

@@ -12,12 +12,12 @@ OMV 为 **Mistral Vibe CLI 3.2.7** 提供三个工作流。可以单独使用命
 
 ## 离线安装
 
-从 Releases 下载 `oh-my-vibe-slim-1.2.0-offline.zip` 及配套的 `.sha256` 文件，传到目标机。GitHub 自动生成的源码压缩包不含安装器。macOS 可在解压前运行以下命令。Linux 可使用 `sha256sum -c`，Windows 可用 `Get-FileHash` 对照校验值。
+从 Releases 下载 `oh-my-vibe-slim-1.3.0-offline.zip` 及配套的 `.sha256` 文件，传到目标机。GitHub 自动生成的源码压缩包不含安装器。macOS 可在解压前运行以下命令。Linux 可使用 `sha256sum -c`，Windows 可用 `Get-FileHash` 对照校验值。
 
 ```sh
-shasum -a 256 -c oh-my-vibe-slim-1.2.0-offline.zip.sha256
-unzip oh-my-vibe-slim-1.2.0-offline.zip
-cd oh-my-vibe-slim-1.2.0-offline
+shasum -a 256 -c oh-my-vibe-slim-1.3.0-offline.zip.sha256
+unzip oh-my-vibe-slim-1.3.0-offline.zip
+cd oh-my-vibe-slim-1.3.0-offline
 ```
 
 | 系统 | Apple 芯片或 ARM64 | Intel 或 AMD x64 |
@@ -79,21 +79,9 @@ Windows PowerShell 示例为 `./bin/omv-windows-amd64.exe install --project C:\w
 
 ## 上下文窗口
 
-安装时按主代理、Fixer 和 Oracle 各自的模型计算预算。通常直接运行 `install` 即可。只有 256K 窗口或希望主动节省上下文时，可在目标项目根目录执行以下命令。首次试用可以给第一行加上 `--dry-run`。
+**默认每轮自动调整，换模型无需重装。** 安装后开启新会话，通过 `/hooks` 查看 `omv:context`。详见[英文自适应配置指南](docs/adaptive-context.md)。
 
-```sh
-"$OMV" install --context 256k
-"$OMV" doctor
-vibe --agent omv
-```
-
-主模型有 1M 窗口、审查模型只有 128K 时，可以这样配置。请换成自己的模型别名。
-
-```sh
-"$OMV" install --model omv=lead --model oracle=review --context 1m --context oracle=128k
-```
-
-| 可用窗口（token） | 同时只读调查数上限 | 每份任务简报目标 | 每份返回摘要目标 |
+| 窗口（token） | 同时只读调查数上限 | 每份简报目标 | 每份返回摘要目标 |
 | --- | ---: | ---: | ---: |
 | 小于 128K | 1 | 512 | 320 |
 | 128K 至不足 256K | 1 | 1,024 | 512 |
@@ -101,13 +89,21 @@ vibe --agent omv
 | 512K 至不足 1M | 3 | 4,096 | 1,536 |
 | 1M 及以上 | 4 | 6,144 | 2,048 |
 
-**如何使用预算**　主代理和三个核心技能提示模型分批调查、按需交接片段和路径、分阶段保留决策与失败证据。每次交接取双方较小的预算。并行数和长度由提示词引导，没有强制截断输出。各档都保持单写入者，可选技能包仍按需启用。手动复制文件时使用 128K 档。
+OMV 优先采用 Vibe 会话索引记录的当前模型。窗口大小依次取自本地模型的 `max_context_length`、会话中缓存的模型信息和已知的 Mistral 版本。未知窗口使用 128K 档。主代理和子代理交接时取双方较小预算。以上并行数和长度由提示词引导，自动压缩由 Vibe 管理。
 
-**配置优先级**　`--context 256k` 等价于 `--context omv=256000`，也支持 `262144` 等精确值。K 和 M 为十进制，可手动指定 16K 至 100M。手动值受已知模型上限约束，不会扩大模型窗口。使用相同模型的子代理默认继承主代理预算。切换某个角色的模型别名会清除该角色上次的手动值。其余手动值在升级时保留。运行 `install --context oracle=auto` 重置单个角色，或 `install --context auto` 全部重置。
+每轮开始时，OMV 根据上一次记录的上下文用量重新计算。达到 50% 降一档，达到 75% 使用最小档，用量回落后可以恢复。例如窗口为 256,000 token 的模型，已用 140,000 时会降至 128K 档，已用 192,000 时采用最小档。没有用量信息时按基础档工作。
 
-**自动识别**　安装器按顺序读取 Vibe 用户目录的 `config.d/*.toml`、`config.toml`，项目安装还读取目标的 `.vibe/config.toml`。根据 `--model`、`VIBE_ACTIVE_MODEL` 或 `active_model` 匹配模型的 `max_context_length`。缺失时可识别部分固定版本的 Mistral 模型，例如 `mistral-large-4-0`。其他未知窗口采用 128K 档。不会联网查询模型目录。运行时选模、组织策略、会话剩余空间和远程端点的真实上限可能不同。更换模型或窗口后，重新运行 `install` 并开启新会话。可先用 `doctor` 查看预算和是否需要更新。
+新安装直接运行 `install` 即可。从旧版本升级时，在目标项目根目录执行以下命令可一次性清除之前手动设置的窗口上限，保留已有技能包和模型别名。
 
-**自动压缩**　在 `omv` 主代理中，对本地明确配置了名称、非 mistral 提供商和窗口（至少 16K）的自定义模型，安装器可以按别名写入 [Vibe 自动压缩阈值](https://docs.mistral.ai/vibe/code/cli/configuration-reference)。默认取预算窗口的 62.5%，最高 400,000，遵守 Vibe 下限。同一别名取较小阈值。256,000 和 262,144 分别对应 160,000 和 163,840。项目安装只写入项目已定义或 `--model` 明确指定的别名。已有全局或单模型阈值、内置模型、未知窗口及 `--plugin-only` 模式下，相应压缩设置由 Vibe 管理，显示为 `compact Vibe`。安装器不改写原配置。
+```sh
+"$OMV" install --mode auto --context auto
+"$OMV" doctor
+vibe --agent omv
+```
+
+- 可用 `install --context 256k --context oracle=128k` 限制工作窗口，已知的更小模型上限优先。K 和 M 按十进制计算，也可以传入 `262144` 等精确值。`--context oracle=auto` 只清除一个角色的上限。`doctor` 预览本地基础档，运行时以实际会话为准。
+- 自动模式在插件内安装独立程序和 `pre_agent` 钩子。钩子收到 Vibe 提供的事件，按需读取本机配置和本轮或父会话的 `listing-summary.json`。不保存用户输入，不读取会话日志正文，不联网。普通主代理仅在显式使用 OMV 核心工作流时收到预算。无法读取会话信息时退回本地配置，钩子不可用时使用 128K 文本预案。
+- macOS 和 Linux 上的钩子会引用本机程序的绝对路径。请勿把机器相关文件提交到共享仓库。项目移动后重新运行安装器。若只允许文本插件，可用 `install --mode static`，该模式在安装时固定预算，保留 1.2 的按别名压缩策略。手动复制文件时使用 128K 档。
 
 ## 模型与维护
 
@@ -121,7 +117,7 @@ vibe --agent omv
 "$OMV" uninstall
 ```
 
-- 首次安装加 `--plugin-only` 可保留原主代理，只安装插件。切换安装模式前先卸载。升级时直接运行新版的 `install`，会保留模型选择。可先用 `install --dry-run` 检查冲突。
+- 首次安装加 `--plugin-only` 可保留原主代理，只安装插件。若要增减主代理，请先卸载。升级时直接运行新版的 `install`，会保留模型选择。可先用 `install --dry-run` 检查冲突。
 - 安装器只管理 Vibe 目录下的 `plugins/omv/`、可选的 `agents/omv.toml` 和安装记录 `.omv-slim.json`。不会改动用户的 `config.toml`、凭据、批准策略和其他插件。遇到本地修改会停止，请先备份改动并恢复原安装文件。迁移时请保留安装记录。
 - `doctor` 校验本地文件，不启动 Vibe。若安装被强制打断，请先确认没有其他安装进程，检查 `.omv-stage-*` 目录中的备份，必要时恢复文件，再移除空的 `.omv-slim.lock` 目录。
 

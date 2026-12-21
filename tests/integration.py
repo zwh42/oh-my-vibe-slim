@@ -59,6 +59,8 @@ def reply(messages):
         if not results:
             return call("skill", name=compatibility.MANUAL_ONLY)
         return {"content": "END_OF_FIXTURE"}
+    if "OMV_WINDOW_FIXTURE" in str(messages[-1]):
+        return {"content": "END_OF_FIXTURE"}
     if not results and "Check sample.txt as explore" in str(messages[-1]):
         overlap("explore")
         return {"content": "EXPLORE_RETURN"}
@@ -107,7 +109,10 @@ class Fixture(BaseHTTPRequestHandler):
                 choices=[dict(index=0, delta=part, finish_reason=finish)],
             )
             if finish:
-                chunk["usage"] = dict(prompt_tokens=12, completion_tokens=3, total_tokens=15)
+                tokens = 140000 if "HIGH_USAGE" in str(payload["messages"][-1]) else 12
+                chunk["usage"] = dict(
+                    prompt_tokens=tokens, completion_tokens=3, total_tokens=tokens + 3
+                )
             self.wfile.write(("data: " + json.dumps(chunk) + "\n\n").encode())
         self.wfile.write(b"data: [DONE]\n\n")
 
@@ -144,6 +149,11 @@ name = "mock-reviewer"
 provider = "offline"
 alias = "review"
 max_context_length = 128000
+[[models]]
+name = "mock-wide"
+provider = "offline"
+alias = "wide"
+max_context_length = 1048576
 ''')
     env = dict(
         PATH=os.environ["PATH"],
@@ -158,14 +168,21 @@ max_context_length = 128000
         VIBE_TOKEN_STORE="file",
     )
 
-    manage("install", "--model", "omv=mock", "--model", "oracle=review")
+    manage("install", "--model", "oracle=review")
     manage("doctor")
 
-    def invoke(prompt):
+    def invoke(prompt, *options):
         export = ["--output-dir", str(tmp / "export")] if prompt == "Parent test" else []
         start = len(requests)
         proc = subprocess.run(
-            ["vibe", "--agent", "omv", *export, "-p", prompt],
+            [
+                "vibe",
+                *([] if "--resume" in options or "--agent" in options else ["--agent", "omv"]),
+                *options,
+                *export,
+                "-p",
+                prompt,
+            ],
             env=env,
             cwd=project,
             stdin=subprocess.DEVNULL,
@@ -199,28 +216,60 @@ max_context_length = 128000
         "all three skill bodies loaded",
     )
     models = json.loads((tmp / "export/export.json").read_text())["config"]["models"]
-    for alias, window, threshold in [("mock", 256000, 160000), ("review", 128000, 80000)]:
+    for alias, window in [("mock", 256000), ("review", 128000)]:
         m = models[alias]
         check(
             m["max_context_length"] == window
-            and m["auto_compact_threshold"] == threshold
+            and m.get("auto_compact_threshold") is None
             and m["provider"] == "offline",
-            f"{alias} keeps its provider and window, compacts at {threshold}",
+            f"{alias} keeps its provider, window and native compaction",
         )
+
+    def user_context(messages):
+        return str(next(m["content"] for m in reversed(messages) if m["role"] == "user"))
+
+    lead = user_context(parent[0])
     check(
-        all(
-            "OMV budget (256K tier)" in str(m) and "omv:oracle use 1024/512" in str(m)
-            for m in [parent[0][0], *outputs[:3]]
-        ),
-        "256K parent and core skills use the smaller Oracle handoff",
+        "256K tier" in lead
+        and "omv:oracle use 1024/512" in lead
+        and all("latest OMV turn budget" in body for body in outputs[:3]),
+        "adaptive 256K parent and core skills use the smaller Oracle handoff",
     )
+    review = user_context(reviewer[0][1])
+    write = user_context(writer[0][1])
     check(
-        "OMV budget (128K tier)" in str(reviewer[0][1][0])
-        and "within 512 tokens" in str(reviewer[0][1][0])
-        and "OMV budget (256K tier)" in str(writer[0][1][0])
-        and "within 1024 tokens" in str(writer[0][1][0]),
-        "specialists receive separate return budgets",
+        "128K tier" in review
+        and "within 512 tokens" in review
+        and "256K tier" in write
+        and "within 1024 tokens" in write,
+        "specialists receive separate turn budgets",
     )
+    saved = (project / ".vibe/.omv-slim.json").read_bytes()
+    for alias, tier, readers in [("wide", "1M+", 4), ("review", "128K", 1)]:
+        switched = invoke("OMV_WINDOW_FIXTURE", "--model", alias)
+        context = user_context(switched[0])
+        check(
+            f"({tier} tier)" in context
+            and f"at most {readers}." in context
+            and saved == (project / ".vibe/.omv-slim.json").read_bytes(),
+            f"live --model {alias} overrides the default without reinstalling",
+        )
+    for prefix, expected in [("", False), ("/omv:plan ", True)]:
+        result = invoke(prefix + "OMV_WINDOW_FIXTURE", "--agent", "default")
+        check(
+            ("OMV turn budget" in user_context(result[0])) == expected,
+            "another primary agent only receives a budget for explicit OMV workflows",
+        )
+    session = str(uuid4())
+    for i, (prompt, tier) in enumerate(
+        [("HIGH_USAGE", "256K"), ("after-high", "128K"), ("after-low", "256K")]
+    ):
+        calls = invoke(
+            f"OMV_WINDOW_FIXTURE {prompt}", "--session-id" if i == 0 else "--resume", session
+        )
+        ctx = user_context(calls[0])
+        check(f"({tier} tier)" in ctx, f"same session {prompt} uses {tier} tier")
+    manage("doctor")
     info = json.loads(outputs[3])
     check(
         {"explore", "omv:fixer", "omv:oracle"} <= {c["name"] for c in info["configs"]},

@@ -68,11 +68,11 @@ jobs:
           cat > notes.md <<'NOTES'
           Download the **offline.zip** asset and its SHA-256 checksum. The archive includes six standalone installers, a manual plugin payload, and English and Chinese instructions. The automatic source archives omit the binaries.
 
-          Run `install --context 256k` for a 256K window, or let OMV detect local model settings. Use `doctor` to check each role.
+          OMV now adapts on each turn. Run `install --mode auto --context auto` once to upgrade and clear previous limits. Open `/hooks` in a new Vibe session and check for `omv:context`. See [Adaptive context](https://github.com/zwh42/oh-my-vibe-slim/blob/v1.3.0/docs/adaptive-context.md) for the English guide.
 
           Use `install --with all` to enable the optional pstack, Matt Pocock and Ponytail skill packs. Existing external skills can also be combined with OMV directly.
 
-          请下载 **offline.zip** 离线包和配套校验文件。解压后查看 README.zh-CN.md。插件安装无需联网，Vibe CLI 和模型需单独准备。默认从本地配置识别模型窗口，可用 `install --context 256k` 手动指定，运行 `doctor` 查看各角色预算。可用 `install --with all` 离线添加九个可选技能。
+          请下载 **offline.zip** 离线包和配套校验文件。解压后查看 README.zh-CN.md。插件安装无需联网，Vibe CLI 和模型需单独准备。默认每轮根据模型窗口和上下文用量自动调整。升级时可用 `install --mode auto --context auto` 清除旧的手动限制。可用 `install --with all` 离线添加九个可选技能。
           NOTES
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "Oh My Vibe Slim $GITHUB_REF_NAME" --notes-file notes.md \

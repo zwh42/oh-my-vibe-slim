@@ -174,14 +174,19 @@ func budgetLine(role string, roles map[string]roleBudget) string {
 	return line + " Batch extra reviews. Pass focused excerpts and paths. Summarize decisions, failed checks and next steps between phases."
 }
 
-func configure(files map[string][]byte, base string, user, only bool, models aliases, manual windows, out io.Writer) error {
+func configure(files map[string][]byte, base string, user, only bool, models aliases, manual windows, mode string, out io.Writer) error {
 	c, err := loadSettings(base, user)
 	if err != nil {
 		fmt.Fprintln(out, "Warning: could not read local Vibe settings. Using manual or fallback budgets and Vibe compaction.")
 		c = vibeSettings{}
 	}
 	roles := resolve(c, models, manual)
-	native := thresholds(c, roles, models, user, only)
+	native := thresholds(c, roles, models, user, only || mode == "auto")
+	if mode == "auto" {
+		fmt.Fprintln(out, "Mode auto. Preview only. Vibe supplies session data at each OMV turn.")
+	} else {
+		fmt.Fprintln(out, "Mode static. Budgets are fixed at installation.")
+	}
 	for _, r := range []string{"omv", "fixer", "oracle"} {
 		b := roles[r]
 		compact := "Vibe"
@@ -210,7 +215,14 @@ func configure(files map[string][]byte, base string, user, only bool, models ali
 		if bytes.Count(data, before) != 1 {
 			return fmt.Errorf("missing budget in %s", path)
 		}
-		files[path] = bytes.Replace(data, before, []byte(budgetLine(role, roles)), 1)
+		line := budgetLine(role, roles)
+		if mode == "auto" {
+			line = "Use the latest OMV turn budget when supplied. Otherwise use this fallback. " + string(before)
+		}
+		files[path] = bytes.Replace(data, before, []byte(line), 1)
+	}
+	if mode == "auto" {
+		return addRuntime(files, base, policy{Models: models, Contexts: manual})
 	}
 	for _, alias := range slices.Sorted(maps.Keys(native)) {
 		q, _ := json.Marshal(alias)

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.0 · 2026-12-21
+
+- Adjust OMV budgets at the start of each turn using Vibe's current model and last reported context usage. The installer enables auto mode by default.
+- Step down one tier at 50% utilization and use the smallest tier at 75%. Restore larger budgets when usage falls. Handoffs respect the smaller role's allowance.
+- Leave automatic compaction to Vibe in auto mode. Select `install --mode static` to keep the text-only 1.2 behavior. Existing limits, role assignments and packs survive upgrades.
+- Bundle the [English adaptive context guide](docs/adaptive-context.md) and updated Chinese instructions in the offline release. Verify real Vibe model selection and resumed sessions with a scripted provider.
+
 ## 1.2.0 · 2026-12-21
 
 - Detect model windows from local Vibe settings. Use `install --context 256k` or set separate budgets for the coordinator, Fixer and Oracle.

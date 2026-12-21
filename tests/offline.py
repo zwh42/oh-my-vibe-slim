@@ -85,9 +85,45 @@ def run(archive):
         omv("install")
         omv("doctor")
         root = project / ".vibe"
+        plugin = root / "plugins/omv"
+        runtime = plugin / ("omv-runtime" + suffix)
+        verify(runtime.read_bytes() == data, "installed hook is self-contained")
+        hooks = tomllib.loads((plugin / "ai.mistral.vibe/hooks.toml").read_text())
+        verify(hooks["hooks"][0]["type"] == "pre_agent", "Vibe plugin hook declared")
+
+        def adaptive():
+            result = subprocess.run(
+                [*prefix, str(runtime), "context-hook"],
+                cwd=plugin,
+                env=env,
+                input=json.dumps(
+                    {
+                        "hook_event_name": "pre_agent",
+                        "agent_name": "omv",
+                        "cwd": str(project),
+                        "prompt": "private",
+                    }
+                ),
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
+            return json.loads(result.stdout)["hook_specific_output"]["additional_context"]
+
+        cfg = root / "config.toml"
+        for n, tier in [(256000, "256K"), (1048576, "1M+"), (64000, "<128K")]:
+            cfg.write_text(f'active_model="local"\n[models.local]\nmax_context_length={n}\n')
+            verify(
+                f"({tier} tier)" in adaptive(),
+                f"offline adaptive hook tracks {tier} without reinstall",
+            )
+        cfg.unlink()
+        omv("install", "--mode", "static")
+        verify(not runtime.exists(), "static mode removes runtime helper")
         verify(
             all((root / name).read_bytes() == b for name, b in payload.items()),
-            "standalone install matches all portable files",
+            "static install matches all portable files",
         )
         manifest = json.loads((root / "plugins/omv/plugin.json").read_bytes())
         verify(
@@ -103,7 +139,7 @@ def run(archive):
             "per-role context overrides work offline",
         )
         omv("install", "--context", "auto")
-        verify(primary.read_bytes() == payload["agents/omv.toml"], "restore automatic budgets")
+        verify(primary.read_bytes() == payload["agents/omv.toml"], "clear manual budgets")
         omv("install", "--model", "oracle=local/review")
         oracle = root / "plugins/omv/ai.mistral.vibe/agents/oracle.toml"
         verify(
@@ -112,7 +148,7 @@ def run(archive):
         )
         plugin = root / "plugins/omv"
         verify(len(list(plugin.rglob("SKILL.md"))) == 3, "packs are opt-in")
-        omv("install", "--with", "all")
+        omv("install", "--mode", "auto", "--with", "all")
         omv("doctor")
         verify(
             len(extras) == 15

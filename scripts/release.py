@@ -65,7 +65,13 @@ with tempfile.TemporaryDirectory(dir=dist) as scratch:
     folder = Path(scratch)
     files = dict(builds(folder))
     files["TOML-LICENSE.txt"] = (root / "vendor/github.com/BurntSushi/toml/COPYING").read_bytes()
-    for doc in ("README.md", "README.zh-CN.md", "GO-LICENSE.txt", "CHANGELOG.md"):
+    for doc in (
+        "docs/adaptive-context.md",
+        "README.md",
+        "README.zh-CN.md",
+        "GO-LICENSE.txt",
+        "CHANGELOG.md",
+    ):
         files[doc] = (root / doc).read_bytes()
     for folder_name, expected in [("payload", 7), ("extras", 15)]:
         count = 0

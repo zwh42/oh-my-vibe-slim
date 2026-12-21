@@ -14,6 +14,7 @@ import (
 )
 
 type installation struct {
+	Mode       string            `json:"mode,omitempty"`
 	Contexts   windows           `json:"contexts,omitempty"`
 	Packs      []string          `json:"packs,omitempty"`
 	Format     int               `json:"format"`
@@ -100,7 +101,7 @@ func inspect(base string) (*installation, error) {
 		return nil, err
 	}
 	var prev installation
-	if json.Unmarshal(data, &prev) != nil || prev.Format != 1 || prev.Version == "" ||
+	if json.Unmarshal(data, &prev) != nil || prev.Format != 1 || (prev.Mode != "" && prev.Mode != "auto" && prev.Mode != "static") || prev.Version == "" ||
 		prev.Files[plugin+"/plugin.json"] == "" || (prev.Files[primary] != "") == prev.PluginOnly {
 		return nil, fmt.Errorf("invalid receipt: %s", path)
 	}
@@ -195,7 +196,11 @@ func replace(base string, only bool, files map[string][]byte, rename renameFunc)
 		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 			return err
 		}
-		if err := os.WriteFile(path, data, 0600); err != nil {
+		mode := os.FileMode(0600)
+		if name == runtimePath() {
+			mode = 0700
+		}
+		if err := os.WriteFile(path, data, mode); err != nil {
 			return err
 		}
 	}
