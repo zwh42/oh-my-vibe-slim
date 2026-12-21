@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.7.0 · 2026-12-21
+
+- Disable and enable a managed installation offline without changing user settings. Remove active or disabled copies and the empty directories created during installation. Warn about another scope.
+- Keep MCP, connectors and plugin tools in the parent. Check skill requirements and report missing evidence. A user-wide context hook no longer reads project configuration.
+
+- Start with `/omv:auto` or describe the task to the OMV primary agent. Retain explicit plan, deepwork and review commands. Reuse selected external methods and their approval boundaries.
+- Add focused clarification, per-requirement evidence, before/after diagnostics, risk checks and partial-write recovery to the core workflows.
+- Prompt the coordinator to summarize unfinished work in chat at 50% context use. Keep static and plugin-only workflows available without a separate state store.
+
 ## 1.6.0 · 2026-12-21
 
 - Add [AGENTS.md](AGENTS.md) and installation guides in [English](INSTALL.md) and [Chinese](INSTALL.zh-CN.md) to the repository and both offline ZIPs. Every standalone executable includes both guides via `omv guide`.
@@ -9,7 +18,7 @@
 ## 1.5.0 · 2026-12-21
 
 - Publish self-contained Linux x86-64 and ARM64 core installers with individual SHA-256 checksums. The binaries match the offline ZIP and include runtime and parser license notices.
-- Run both editions on native Ubuntu 24.04 x86-64 and ARM64 before publishing. Verify static linking, offline installation, shell hook execution and Mistral Vibe CLI 3.2.7 integration.
+- Run both editions on native Ubuntu 24.04 x86-64 and ARM64 before publishing. Verify static linking, offline installation, shell hook execution and integration with the minimum supported Mistral Vibe CLI version.
 - Detect non-executable adaptive helpers before activation. Report permission issues in `doctor` and restore lost execute bits when reinstalling. Document user and static installations for projects on noexec mounts in English and Chinese.
 
 ## 1.4.0 · 2026-12-21
@@ -42,7 +51,7 @@
 
 ## 1.0.0 · 2026-12-21
 
-Initial release targeting Mistral Vibe CLI 3.2.7.
+Initial release with Mistral Vibe CLI 3.2.7 as the minimum supported version.
 
 - Optional OMV coordinator, built-in Explore, scoped Fixer and read-only Oracle.
 - Three workflows for planning, phased implementation and independent review.

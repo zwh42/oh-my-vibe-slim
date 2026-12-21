@@ -36,11 +36,18 @@ jobs:
           go test -race -cover ./...
       - name: Build offline distribution
         run: python scripts/release.py ${{ matrix.edition == 'with-packs' && '--with-packs' || '' }}
-      - name: Check release version
+      - name: Require a versioned upstream review and matching release tag
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
           version="$(python -c 'import json; print(json.load(open("payload/plugins/omv/plugin.json"))["version"])')"
           test "$GITHUB_REF_NAME" = "v$version"
+          review="docs/research/vibe-review-$version.md"
+          test -s "$review"
+          for section in Documentation Source Changelog Impact Verification Limitations; do
+            grep -Fxq "## $section" "$review"
+          done
+          grep -Eq 'github.com/mistralai/mistral-vibe/(tree|commit)/[0-9a-f]{40}' "$review"
+          grep -Fq 'https://docs.mistral.ai/vibe/code/cli/' "$review"
       - uses: actions/upload-artifact@v4
         with:
           name: offline-${{ matrix.edition }}
@@ -90,15 +97,21 @@ jobs:
         run: |
           sha256sum -c -- *.sha256
           cat > notes.md <<'NOTES'
-          **Install with an agent** — point it to `AGENTS.md` in either offline ZIP. [English](https://github.com/zwh42/oh-my-vibe-slim/blob/v1.6.0/INSTALL.md) · [简体中文](https://github.com/zwh42/oh-my-vibe-slim/blob/v1.6.0/INSTALL.zh-CN.md). Every binary supports `guide en` and `guide zh-CN` offline. Run `setup` for the terminal wizard. Agents can preview with `install --project DIR --dry-run --json`.
+          **Start with `/omv:auto`** and describe your task. 可直接输入 `/omv:auto` 加任务描述，沿用已选技能。
+
+          **Manage offline** — run the installer with `disable`, `enable` or `uninstall` in the project root. Add `--user` for user scope. Start a new session. Removal preserves Vibe history and shared snapshots. [Upstream review](https://github.com/zwh42/oh-my-vibe-slim/blob/v1.7.0/docs/research/vibe-review-1.7.0.md).
+
+          **停用与卸载** — 在项目根目录用安装器运行 `disable`、`enable` 或 `uninstall`。用户级安装加 `--user`。操作后开启新会话。卸载会保留 Vibe 的历史和共享快照。
+
+          **Install with an agent** — point it to `AGENTS.md` in either offline ZIP. [English](https://github.com/zwh42/oh-my-vibe-slim/blob/v1.7.0/INSTALL.md) · [简体中文](https://github.com/zwh42/oh-my-vibe-slim/blob/v1.7.0/INSTALL.zh-CN.md). Every binary supports `guide en` and `guide zh-CN` offline. Run `setup` for the terminal wizard. Agents can preview with `install --project DIR --dry-run --json`.
 
           **让 Agent 安装** — 把解压目录交给 Agent，让它读取 `AGENTS.md`。单文件可用 `guide zh-CN` 输出指南，或运行 `setup --lang zh-CN` 选择目录、核对模型上下文窗口，确认后安装并检查。
 
           **Linux** — run `uname -m`. Choose `omv-linux-amd64` for x86_64 or `omv-linux-arm64` for aarch64. Download the matching `.sha256` too. Verify with `sha256sum -c`, then run `chmod u+x` on the binary. The core installer runs offline without root access, an archive utility or third-party skills. Both architectures have native Linux integration tests.
 
-          For other platforms, download the core offline ZIP. Only the separate with-packs ZIP includes optional skill adaptations. Mistral Vibe CLI 3.2.7 and the model are separate.
+          For other platforms, download the core offline ZIP. Only the separate with-packs ZIP includes optional skill adaptations. The minimum supported version is Mistral Vibe CLI 3.2.7. Configure a model separately.
 
-          Linux 可直接下载对应架构的独立安装器和校验文件。x86_64 选 `omv-linux-amd64`，aarch64 选 `omv-linux-arm64`。校验后赋予执行权限即可离线安装，不需要 root 权限或第三方技能。完整离线 ZIP 含中英文指南，扩展版 ZIP 另含可选技能包。
+          Linux 可直接下载对应架构的独立安装器和校验文件。x86_64 选 `omv-linux-amd64`，aarch64 选 `omv-linux-arm64`。校验后赋予执行权限即可离线安装，不需要 root 权限或第三方技能。完整离线 ZIP 含中英文指南，扩展版 ZIP 另含可选技能包。最低支持版本为 Mistral Vibe CLI 3.2.7。模型需另行配置。
           NOTES
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "Oh My Vibe Slim $GITHUB_REF_NAME" --notes-file notes.md \

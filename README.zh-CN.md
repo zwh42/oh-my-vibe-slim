@@ -2,13 +2,37 @@
 
 [English](README.md) · [下载离线包](https://github.com/zwh42/oh-my-vibe-slim/releases/latest) · [版本记录](CHANGELOG.md)
 
-OMV 为 **Mistral Vibe CLI 3.2.7** 提供三个工作流。可以单独使用命令，也可以启动 `omv` 主代理，让模型根据任务选择分工方式。
+**最低支持版本为 Mistral Vibe CLI 3.2.7。** 一个支持工具调用的模型即可。安装后，在 Vibe 里输入 **`/omv:auto` 加上你要做的事**。使用 `vibe --agent omv` 启动时也可以直接描述任务。
 
-| 在 Vibe 中输入 | 预期行为 |
-| --- | --- |
-| `/omv:plan 梳理会话存储迁移方案` | 只做分析，列出文件、依赖、风险和验收条件 |
-| `/omv:deepwork 实现迁移并补充回滚测试` | 分阶段实现，每次只安排一个写入者，执行检查并独立复核 |
-| `/omv:review 检查当前改动是否会丢失数据` | 只做审查，给出缺陷位置、触发条件、影响和验证方法 |
+```text
+/omv:auto 空筛选为什么没有结果？先查原因，不要改代码
+/omv:auto 修复空筛选，验证空条件返回全部记录，非空筛选保持不变
+/omv:auto 审查当前改动，重点看分页是否受影响
+```
+
+每行是一个独立请求。模型根据目标选择处理方式。提问、规划和审查保持只读，明确要求修改时才动手。仍可用 `/omv:plan`、`/omv:deepwork` 或 `/omv:review` 指定工作流。组合使用时保留只读限制。只读指令的执行取决于模型，强制限制请使用宿主权限。
+
+### 任务怎样推进
+
+- **明确范围。** 先查现有实现和测试。遇到会改变验收结果的决定，再问一个具体问题。已有访谈和计划可以接着用。
+- **验证结果。** 为每个要求编号。修改前后对照同一检查，分别报告新增、已有和消失的问题。没有可比基线时只报告现状。交付时列出预期、实际结果、命令或文件位置。测试退出非零、未执行、零用例和修改后未复验都不能算通过。
+- **及时纠偏。** 迁移、权限或公开接口变更前，先找一个会失败的例子，检查恢复办法。必要时再请只读审查代理复核。所有角色默认继承会话模型。
+- **接手未完成任务。** 写入者状态不明时暂停写入。确认停止后检查已有改动，只做剩余部分。长任务会在对话中保留范围、决策、证据、待确认动作和下一步。换会话时可复制这段摘要，继续前先核对工作树和权限。
+
+`/omv:auto` 在静态安装中也能使用。安装参数 `--mode auto` 控制上下文预算。上述工作步骤由技能指令引导。OMV 不另存会话或自动执行恢复动作。若只想由主代理处理，可在请求里加上「不调用子代理」。
+
+## 停用、恢复或卸载
+
+退出正在使用 OMV 的会话，在项目根目录用原安装器执行所需的一条命令。`$OMV` 是安装器路径。用户级安装加 `--user`，指定项目用 `--project DIR`，各操作均可加 `--dry-run` 预览。
+
+```sh
+"$OMV" disable     # 暂停使用，保留所有设置
+"$OMV" enable      # 原样恢复，无需重装
+"$OMV" uninstall   # 启用或停用时均可直接卸载
+```
+
+- 停用会把插件和可选主代理移到所选 Vibe 目录的 `.omv-slim-plugin`、`.omv-slim-agent`。用 `doctor` 查本地状态，升级前先恢复。新开普通 Vibe 会话，用 `/plugins` 和 `/hooks` 核对。运行中的会话保留原钩子。项目副本会遮盖同名用户副本，停用一处可能露出另一处。
+- 卸载删除经校验的受管文件、停用副本、安装记录及由本次安装创建且仍为空的目录。原有目录、旧版未记载归属的目录、用户文件和 Vibe 的共享会话快照会保留。手动复制的安装需手动移除。
 
 ## 让 Agent 帮你安装
 
@@ -29,12 +53,12 @@ Agent 可以通过 `install --project "/项目绝对路径" --dry-run --json` �
 
 ## Linux
 
-核心版提供 64 位静态链接的独立安装器。在目标机执行 `uname -m`，按下表下载对应程序和校验文件。离线机器只需拷入这两个文件。安装无需联网、解压、root 权限或额外运行时。
+下表链接指向最新发布版。`/omv:auto` 需要 OMV 1.7.0 或更新版本。核心版提供 64 位静态链接的独立安装器。在目标机执行 `uname -m`，按下表下载对应程序和校验文件。离线机器只需拷入这两个文件。安装无需联网、解压、root 权限或额外运行时。
 
 | `uname -m` 输出 | 安装程序 | 校验文件 |
 | --- | --- | --- |
-| `x86_64` | [omv-linux-amd64](https://github.com/zwh42/oh-my-vibe-slim/releases/download/v1.6.0/omv-linux-amd64) | [SHA-256](https://github.com/zwh42/oh-my-vibe-slim/releases/download/v1.6.0/omv-linux-amd64.sha256) |
-| `aarch64` 或 `arm64` | [omv-linux-arm64](https://github.com/zwh42/oh-my-vibe-slim/releases/download/v1.6.0/omv-linux-arm64) | [SHA-256](https://github.com/zwh42/oh-my-vibe-slim/releases/download/v1.6.0/omv-linux-arm64.sha256) |
+| `x86_64` | [omv-linux-amd64](https://github.com/zwh42/oh-my-vibe-slim/releases/latest/download/omv-linux-amd64) | [SHA-256](https://github.com/zwh42/oh-my-vibe-slim/releases/latest/download/omv-linux-amd64.sha256) |
+| `aarch64` 或 `arm64` | [omv-linux-arm64](https://github.com/zwh42/oh-my-vibe-slim/releases/latest/download/omv-linux-arm64) | [SHA-256](https://github.com/zwh42/oh-my-vibe-slim/releases/latest/download/omv-linux-arm64.sha256) |
 
 在两个文件所在目录运行以下命令，先把 `PROJECT` 改为已有项目路径。安装后请保留程序，便于检查、升级和卸载。
 
@@ -56,23 +80,23 @@ PROJECT="$HOME/Projects/my-app"
 )
 ```
 
-- 最后一行启动 Vibe，需要另行准备 Mistral Vibe CLI 3.2.7 和模型。进入已信任的项目后，用 `/hooks` 查看 `omv:context`，然后试用 `/omv:plan`。
+- 最后一行启动 Vibe，需要另行准备 CLI 和模型。进入已信任的项目后，用 `/hooks` 查看 `omv:context`，然后试用 `/omv:auto 解释这个项目的测试入口，不修改文件`。
 - 如需安装到当前用户目录，两条命令都用 `--user` 替换 `--project "$PROJECT"`，目标为 `$VIBE_HOME` 或 `~/.vibe`。卸载时用 `uninstall` 并保持同一目标。
 - 若 `doctor` 提示钩子缺少执行权限，可重新运行 `install` 修复。若项目在 `noexec` 分区，请在允许执行程序的用户目录安装，或在安装命令上加 `--mode static` 使用无钩子的静态模式。安装器本身也应放在允许执行程序的位置。
 - 核心版和扩展版均在原生 Ubuntu 24.04 x86-64、ARM64 环境验证。离线安装测试使用独立网络命名空间，集成测试使用真实 Vibe CLI 和本地模拟模型。如果需要扩展版，请选择 with-packs 压缩包内相应架构的程序。
 
 ## 从离线压缩包安装
 
-**推荐独立核心版。** 规划、开发、审查、两个专用子代理和上下文自适应都可独立工作。默认包不内嵌第三方技能，构建、安装和运行均无需其他技能。用户已有的技能仍可显式组合调用。
+**推荐独立核心版。** `/omv:auto`、规划、开发、审查、两个专用子代理和上下文自适应都可独立工作。默认包不内嵌第三方技能，构建、安装和运行均无需其他技能。用户已有的技能仍可显式组合调用。
 
 如果旧版本启用过 OMV 适配包，使用核心版执行 `install --with none` 可移除 OMV 管理的适配副本，保留模型、上下文配置和自行安装的外部技能。省略此参数时核心版会在改动前停止。如需保留适配包，请用下方的扩展版升级。
 
-从 Releases 下载 `oh-my-vibe-slim-1.6.0-offline.zip` 及配套的 `.sha256` 文件，传到目标机。GitHub 自动生成的源码压缩包不含安装器。macOS 可在解压前运行以下命令。Linux 可使用 `sha256sum -c`，Windows 可用 `Get-FileHash` 对照校验值。
+请下载 `oh-my-vibe-slim-1.7.0-offline.zip` 及配套的 `.sha256` 文件，传到目标机。GitHub 自动生成的源码压缩包不含安装器。macOS 可在解压前运行以下命令。Linux 可使用 `sha256sum -c`，Windows 可用 `Get-FileHash` 对照校验值。
 
 ```sh
-shasum -a 256 -c oh-my-vibe-slim-1.6.0-offline.zip.sha256
-unzip oh-my-vibe-slim-1.6.0-offline.zip
-cd oh-my-vibe-slim-1.6.0-offline
+shasum -a 256 -c oh-my-vibe-slim-1.7.0-offline.zip.sha256
+unzip oh-my-vibe-slim-1.7.0-offline.zip
+cd oh-my-vibe-slim-1.7.0-offline
 ```
 
 | 系统 | Apple 芯片或 ARM64 | Intel 或 AMD x64 |
@@ -96,13 +120,23 @@ Windows PowerShell 示例为 `./bin/omv-windows-amd64.exe install --project C:\w
 
 在已信任的项目里开启新会话，用 `/plugins` 确认已加载 `omv`，输入 `/omv:` 查看命令。默认安装到当前目录的 `.vibe/`。需要为当前用户安装时，每条命令都用 `--user` 替代 `--project DIR`，优先读取 `VIBE_HOME`，默认使用 `~/.vibe`。
 
-**离线范围**。核心版安装器内嵌 7 个核心文件，扩展版额外内嵌可选适配包。安装不联网，无需运行时、包管理器、MCP 服务或密钥。Vibe CLI、推理服务与模型权重单独准备。如需断网运行模型，请在 Vibe 中配置支持工具调用的本地模型，并检查宿主的网络设置。插件不会替宿主禁用网络。
+**离线范围**。核心版安装器内嵌 8 个核心文件，扩展版额外内嵌可选适配包。安装不联网，无需运行时、包管理器、MCP 服务或密钥。Vibe CLI、推理服务与模型权重单独准备。如需断网运行模型，请在 Vibe 中配置支持工具调用的本地模型，并检查宿主的网络设置。插件不会替宿主禁用网络。
 
 ## 配合其他技能使用
 
-**已有技能可以继续用。** 在同一条消息中用空格分隔命令，Vibe 会加载对应技能。请以当前会话的斜杠菜单为准。例如，已加载原生 pstack 和本地 Ponytail 时，可以输入 `/omv:deepwork /pstack:tdd /ponytail 修复空筛选条件的回归问题`。如果你的命令名是 `/pstack-tdd`，就写这个全名。裸命令 `/tdd` 可能属于另一个作者。OMV 不会改写共享目录，也不要求重复安装外部技能。
+把已安装的技能和 `/omv:auto` 写在同一条消息里，用空格分隔。按 Vibe 斜杠菜单显示的确切名称输入。以下示例分别使用 [pstack](https://github.com/cursor/plugins/tree/main/pstack/skills/poteto-mode)、[Matt Pocock 的技能](https://github.com/mattpocock/skills)和 [Superpowers](https://github.com/obra/superpowers)。
 
-**仅当需要下表中的九个额外命令时**，下载扩展版 `oh-my-vibe-slim-1.6.0-with-packs-offline.zip` 及校验文件。将 `OMV` 指向扩展版压缩包中的安装器。运行 `"$OMV" version` 可查看版本类型。安装目标与上次相同。
+```text
+/omv:auto /poteto-mode 找出导入变慢的原因，先给出证据
+/omv:auto /grill-me 帮我确定缓存失效的边界，先不实现
+/omv:auto /test-driven-development 修复分页遗漏最后一条的问题
+```
+
+如果菜单显示 `/pstack:poteto-mode` 或 `/superpowers:test-driven-development`，请用带前缀的名称。OMV 沿用所选方法的访谈、确认步骤、测试顺序和审查格式，只补缺少的步骤。目标明确时无需再选择模式。建议每次只选一种负责同一步骤的方法。
+
+外部技能由用户自行安装。部分入口还会引用其他技能、文件或专用工具，例如 `grill-me` 需要 `grilling`。缺少必需条件时应说明并暂停相应步骤。核心版和下方的精选扩展包都不包含完整的第三方工具链。
+
+**仅当需要下表中的九个额外命令时**，下载扩展版 `oh-my-vibe-slim-1.7.0-with-packs-offline.zip` 及校验文件。将 `OMV` 指向扩展版压缩包中的安装器。运行 `"$OMV" version` 可查看版本类型。安装目标与上次相同。
 
 ```sh
 "$OMV" install --project "$PROJECT" --with all
@@ -118,10 +152,10 @@ Windows PowerShell 示例为 `./bin/omv-windows-amd64.exe install --project C:\w
 重启会话后即可组合使用。下面每行是独立示例。
 
 ```text
-/omv:plan /omv:matt-grilling 先讨论缓存失效策略，暂不改代码
-/omv:deepwork /omv:pstack-tdd /omv:ponytail 用最小改动修复空筛选条件的回归问题
-/omv:review /omv:matt-code-review 对照 main 和 docs/cache.md 审查本次修改
-/omv:review /omv:ponytail-review 检查补丁有没有不必要的复杂度
+/omv:auto /omv:matt-grilling 先讨论缓存失效策略，暂不改代码
+/omv:auto /omv:pstack-tdd /omv:ponytail 用最小改动修复空筛选条件的回归问题
+/omv:auto /omv:matt-code-review 对照 main 和 docs/cache.md 审查本次修改
+/omv:auto /omv:ponytail-review 检查补丁有没有不必要的复杂度
 ```
 
 - 扩展版默认也只启用核心功能。`--with pstack,matt` 会将选择替换为指定的两个包，`--with all` 启用三个，`--with none` 移除可选包。升级省略该参数时保留上次选择。`doctor` 可列出已安装的 OMV 命令。
@@ -144,9 +178,9 @@ Windows PowerShell 示例为 `./bin/omv-windows-amd64.exe install --project C:\w
 | 512K 至不足 1M | 3 | 4,096 | 1,536 |
 | 1M 及以上 | 4 | 6,144 | 2,048 |
 
-OMV 优先采用 Vibe 会话索引记录的当前模型。窗口大小依次取自本地模型的 `max_context_length`、会话中缓存的模型信息和已知的 Mistral 版本。未知窗口使用 128K 档。主代理和子代理交接时取双方较小预算。以上并行数和长度由提示词引导，自动压缩由 Vibe 管理。
+OMV 优先采用 Vibe 会话索引记录的当前模型。窗口大小依次取自本地模型的 `max_context_length`、会话中缓存的模型信息和已知的 Mistral 版本。未知窗口使用 128K 档。主代理和子代理交接时取双方较小预算。并行数是上限。默认逐项处理，只有相互独立的只读调查才考虑并行。预算由提示词引导，自动压缩由 Vibe 管理。
 
-每轮开始时，OMV 根据上一次记录的上下文用量重新计算。达到 50% 降一档，达到 75% 使用最小档，用量回落后可以恢复。例如窗口为 256,000 token 的模型，已用 140,000 时会降至 128K 档，已用 192,000 时采用最小档。没有用量信息时按基础档工作。
+每轮开始时，OMV 根据上一次记录的上下文用量重新计算。达到 50% 降一档，并提醒主代理为未完成的工作留下交接摘要，达到 75% 使用最小档，用量回落后可以恢复。例如窗口为 256,000 token 的模型，已用 140,000 时会降至 128K 档，已用 192,000 时采用最小档。没有用量信息时按基础档工作。
 
 新安装直接运行 `install` 即可。从旧版本升级时，在目标项目根目录执行以下命令可一次性清除之前手动设置的窗口上限，保留已有模型别名。此前启用过适配包时，请先参考上面的升级说明。
 
@@ -162,22 +196,24 @@ vibe --agent omv
 
 ## 模型与维护
 
-默认继承会话模型。下例在项目根目录执行，请将别名换成已在 Vibe 中配置的模型。主代理对应 `omv`，实现代理对应 `fixer`，审查代理对应 `oracle`。别名留空时恢复继承，Vibe 在会话启动时校验模型是否可用。
+只有需要为角色单独指定模型时才用 `--model`。下例在项目根目录执行，请将别名换成已在 Vibe 中配置的模型。主代理对应 `omv`，实现代理对应 `fixer`，审查代理对应 `oracle`。别名留空时恢复继承，Vibe 在会话启动时校验模型是否可用。
 
 ```sh
 "$OMV" install --model oracle=review-model --model fixer=code-model
 "$OMV" install --model oracle=
 "$OMV" doctor
-"$OMV" uninstall --dry-run
-"$OMV" uninstall
 ```
 
 - 首次安装加 `--plugin-only` 可保留原主代理，只安装插件。若要增减主代理，请先卸载。升级时直接运行新版的 `install`，会保留模型选择。可先用 `install --dry-run` 检查冲突。
-- 安装器只管理 Vibe 目录下的 `plugins/omv/`、可选的 `agents/omv.toml` 和安装记录 `.omv-slim.json`。不会改动用户的 `config.toml`、凭据、批准策略和其他插件。遇到本地修改会停止，请先备份改动并恢复原安装文件。迁移时请保留安装记录。
+- 启用时安装器管理 Vibe 目录下的 `plugins/omv/`、可选的 `agents/omv.toml` 和安装记录 `.omv-slim.json`。不会改动用户的 `config.toml`、凭据、批准策略和其他插件。遇到本地修改会停止，请先备份改动并恢复原安装文件。迁移时请保留安装记录。
 - `doctor` 校验本地文件，不启动 Vibe。若安装被强制打断，请先确认没有其他安装进程，检查 `.omv-stage-*` 目录中的备份，必要时恢复文件，再移除空的 `.omv-slim.lock` 目录。
 
 ## 工作方式与限制
 
 内置 `explore` 查找仓库证据，`omv:fixer` 可读写和编辑文件，`omv:oracle` 只允许读取文件。主会话负责测试、外部工具和最终验收。单写入者、指定文件范围和只读工作流由提示词引导，关键限制应通过 Vibe 权限和 CI 落实。
 
-项目参考 [oh-my-opencode-slim](https://github.com/alvinunreal/oh-my-opencode-slim) 的工作方式，使用 Vibe 原生[插件](https://docs.mistral.ai/vibe/code/cli/plugins)、[代理](https://docs.mistral.ai/vibe/code/cli/agents)和[技能](https://docs.mistral.ai/vibe/code/cli/skills)。插件接口仍在实验阶段，本版只针对 Vibe CLI 3.2.7。开发及测试命令见 [英文说明](README.md#development)。集成测试使用本地模拟模型，验证接口和调度，不衡量真实模型的分工质量或成本。
+[子代理权限](https://docs.mistral.ai/vibe/code/cli/agents)受父会话限制。MCP、连接器和插件工具由主代理调用，只传递必要的脱敏证据。缺少必需技能、授权或用户回答时，标明未验证的步骤。禁用委派时由主代理直接完成可做的工作。非交互模式无法回答审批提示。技能的 `allowed-tools` 不构成权限限制。
+
+[离线运行指南](https://docs.mistral.ai/vibe/code/cli/offline-models)要求另行检查本地推理、流式用量统计、遥测、更新与外部工具。用户级钩子不读取当前项目配置。宿主策略可能限制技能、工具和并行数，请以实际会话为准。
+
+项目参考 [oh-my-opencode-slim](https://github.com/alvinunreal/oh-my-opencode-slim) 的工作方式，使用 Vibe 原生[插件](https://docs.mistral.ai/vibe/code/cli/plugins)、[代理](https://docs.mistral.ai/vibe/code/cli/agents)和[技能](https://docs.mistral.ai/vibe/code/cli/skills)。插件接口仍在实验阶段。开发及测试命令见 [英文说明](README.md#development)。集成测试使用本地模拟模型，验证接口和调度，不衡量真实模型的分工质量或成本。

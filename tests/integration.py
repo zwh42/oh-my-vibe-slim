@@ -54,6 +54,18 @@ def overlap(role):
 def reply(messages):
     system = str(messages[0]["content"])
     results = [str(m.get("content")) for m in messages if m["role"] == "tool"]
+    # Script the model's selection. Vibe must resolve the exact skill and
+    # return its body without loading the other branches or an external skill.
+    for name in ("plan", "review", "deepwork"):
+        if any(m["role"] == "user" and f"OMV_SELECT_{name}" in str(m["content"]) for m in messages):
+            if not results:
+                return call("skill", name="omv:" + name)
+            if name == "deepwork":
+                if len(results) in (1, 3):
+                    return call("bash", command="cat missing-fixture.txt")
+                if len(results) == 2:
+                    return call("write_file", path="missing-fixture.txt", content="A1_OK")
+            return {"content": "END_OF_FIXTURE"}
     if any(
         m["role"] == "user" and compatibility.PROMPT_MARKER in str(m["content"]) for m in messages
     ):
@@ -269,7 +281,10 @@ max_context_length = 1048576
             f"OMV_WINDOW_FIXTURE {prompt}", "--session-id" if i == 0 else "--resume", session
         )
         ctx = user_context(calls[0])
-        check(f"({tier} tier)" in ctx, f"same session {prompt} uses {tier} tier")
+        check(
+            f"({tier} tier)" in ctx and ("handoff in chat" in ctx) == (prompt == "after-high"),
+            f"same session {prompt} uses {tier} tier and current handoff guidance",
+        )
     manage("doctor")
     info = json.loads(outputs[3])
     check(
@@ -310,7 +325,7 @@ max_context_length = 1048576
         path.parent.name for path in (project / ".vibe/plugins/omv").rglob("SKILL.md")
     )
     check(
-        skill_names == ["deepwork", "plan", "review"]
+        skill_names == ["auto", "deepwork", "plan", "review"]
         and not list((home / ".vibe/plugins").glob("*/plugin.json"))
         and not list((home / ".agents/skills").glob("*/SKILL.md"))
         and not any(
@@ -319,6 +334,67 @@ max_context_length = 1048576
         ),
         "all workflows, context switching and delegation completed without companion skills",
     )
+    manage("disable")
+    manage("doctor")
+    paused = invoke("OMV_WINDOW_FIXTURE paused", "--agent", "default")
+    check(
+        "omv:deepwork" not in str(paused[0]) and "OMV turn budget" not in str(paused[0]),
+        "fresh Vibe session no longer discovers disabled OMV",
+    )
+    manage("enable")
+    restored = invoke("OMV_WINDOW_FIXTURE restored")
+    check(
+        "omv:deepwork" in str(restored[0]) and "OMV turn budget" in user_context(restored[0]),
+        "fresh Vibe session restores OMV primary, skills and context hook",
+    )
+    config = vh / "config.toml"
+    original = config.read_text()
+    config.write_text('disabled_plugins = ["omv"]\n' + original)
+    filtered = invoke("OMV_WINDOW_FIXTURE filtered", "--agent", "default")
+    check(
+        "omv:deepwork" not in str(filtered[0]) and "OMV turn budget" not in str(filtered[0]),
+        "host-disabled plugin stays absent despite installed files",
+    )
+    config.write_text('enable_subagents = false\n' + original)
+    solo = invoke("/omv:auto OMV_SELECT_plan")
+    check(
+        "Stay read-only" in str(solo[-1]) and "Only the parent uses MCP" in str(solo[-1]),
+        "auto and local plan load under host policy with delegation disabled",
+    )
+    config.write_text(original)
+    # All roles inherit the session model under the default primary agent.
+    manage("uninstall")
+    manage("install", "--plugin-only")
+    for name, marker in [
+        ("plan", "Stay read-only"),
+        ("review", "Keep this review read-only"),
+        ("deepwork", "Establish a baseline"),
+    ]:
+        start = len(requests)
+        calls = invoke(f"/omv:auto OMV_SELECT_{name}", "--agent", "default")
+        user = user_context(calls[0])
+        outputs = [m["content"] for m in calls[-1] if m["role"] == "tool"]
+        check(
+            user.count("<skill_content ") == 1
+            and '<skill_content name="omv:auto"' in user
+            and "OMV turn budget" in user
+            and "omv:" + name in user
+            and len(outputs) == (4 if name == "deepwork" else 1)
+            and marker in outputs[0]
+            and {model for model, _ in requests[start:]} == {"mock"},
+            f"plugin-only auto can load {name} on the session model",
+        )
+        if name == "deepwork":
+            before, after = json.loads(outputs[1]), json.loads(outputs[3])
+            check(
+                before.get("exit_code", before.get("returncode")) == 1
+                and after.get("exit_code", after.get("returncode")) == 0
+                and "A1_OK" in after["stdout"]
+                and (project / "missing-fixture.txt").read_text() == "A1_OK",
+                "same shell check exposes a failing baseline and the post-edit outcome",
+            )
+    manage("uninstall")
+    manage("install")
     compatibility.exercise(home, project, manage, invoke, check, WITH_PACKS)
     check(
         (project / "sample.txt").exists() and not (project / ".vibe/plugins/omv").exists(),

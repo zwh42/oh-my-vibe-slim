@@ -18,6 +18,7 @@ const (
 )
 
 type policy struct {
+	Project  string  `json:"project,omitempty"`
 	Models   aliases `json:"models"`
 	Contexts windows `json:"contexts"`
 }
@@ -84,7 +85,7 @@ func (t turn) role() string {
 	// An explicit core skill may run under another primary agent.
 	if t.Parent == "" && strings.Contains(t.Prompt, "omv:") {
 		words := strings.Fields(t.Prompt)
-		for _, name := range []string{"plan", "review", "deepwork"} {
+		for _, name := range []string{"auto", "plan", "review", "deepwork"} {
 			if slices.Contains(words, "/omv:"+name) || strings.Contains(t.Prompt, `<skill_content name="omv:`+name+`"`) {
 				return "omv"
 			}
@@ -184,7 +185,15 @@ func turnBudget(t turn, p policy) string {
 	if t.Event != "pre_agent" || role == "" || !filepath.IsAbs(t.CWD) {
 		return ""
 	}
-	c, err := loadSettings(filepath.Join(t.CWD, ".vibe"), false)
+	// User plugins can run in untrusted folders. Only consult a project
+	// config when the active plugin was installed for this very project.
+	useProject := false
+	if p.Project != "" {
+		installed, e1 := os.Lstat(p.Project)
+		current, e2 := os.Lstat(filepath.Join(t.CWD, ".vibe"))
+		useProject = e1 == nil && e2 == nil && installed.IsDir() && os.SameFile(installed, current)
+	}
+	c, err := loadSettings(p.Project, !useProject)
 	if err != nil {
 		c = vibeSettings{models: map[string]modelSettings{}}
 	}
@@ -201,7 +210,8 @@ func turnBudget(t turn, p policy) string {
 	}
 	parent.apply(&c, models, "omv")
 	roles := resolve(c, models, p.Contexts)
-	main := adjust(roles["omv"], parent.Entry.Session.Usage.Total)
+	used := parent.Entry.Session.Usage.Total
+	main := adjust(roles["omv"], used)
 	roles["omv"] = main
 	for _, r := range []string{"fixer", "oracle"} {
 		b := roles[r]
@@ -212,7 +222,12 @@ func turnBudget(t turn, p policy) string {
 		b.reply = min(main.reply, b.reply)
 		roles[r] = b
 	}
-	return strings.Replace(budgetLine(role, roles), "OMV budget", "OMV turn budget", 1)
+	line := strings.Replace(budgetLine(role, roles), "OMV budget", "OMV turn budget", 1)
+	// Leave a copyable checkpoint before compaction without persisting session data.
+	if role == "omv" && used >= main.window/2 {
+		line += " For unfinished work, leave a short handoff in chat now: scope, decisions, paths, evidence by ID, pending effects and next check. On resume recheck files and writer status before acting."
+	}
+	return line
 }
 
 // Hooks only add model context. An unavailable hook must not block user work.

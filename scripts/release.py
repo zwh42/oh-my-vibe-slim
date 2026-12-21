@@ -86,7 +86,7 @@ with tempfile.TemporaryDirectory(dir=dist) as scratch:
         "CHANGELOG.md",
     ):
         files[doc] = (root / doc).read_bytes()
-    folders = [("payload", 7)]
+    folders = [("payload", 8)]
     if with_packs:
         folders.append(("extras", 15))
     for folder_name, expected in folders:

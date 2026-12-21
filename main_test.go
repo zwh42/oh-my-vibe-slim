@@ -62,7 +62,7 @@ func TestLifecycle(t *testing.T) {
 	execute(t, dir, "install", "--mode", "static")
 	execute(t, dir, "doctor")
 	want, err := render(false, nil)
-	if err != nil || len(want) != 7 {
+	if err != nil || len(want) != 8 {
 		t.Fatal(err, len(want))
 	}
 	for name, expected := range want {
@@ -208,7 +208,7 @@ func TestRollback(t *testing.T) {
 		files, _ := render(false, aliases{"omv": "other"})
 		files[receipt] = []byte("staged")
 		calls := 0
-		err := replace(base, false, files, func(from, to string) error {
+		err := replace(base, false, false, files, func(from, to string) error {
 			calls++
 			if calls == fail {
 				return errors.New("simulated I/O failure")
@@ -226,4 +226,128 @@ func TestRollback(t *testing.T) {
 			t.Fatal(m)
 		}
 	}
+}
+
+func TestToggleLifecycle(t *testing.T) {
+	for _, options := range [][]string{{"--mode", "static"}, {"--plugin-only"}, {"--model", "oracle=review", "--context", "64k"}} {
+		dir := t.TempDir()
+		base := filepath.Join(dir, ".vibe")
+		execute(t, dir, "install", options...)
+		original := read(t, filepath.Join(base, receipt))
+		execute(t, dir, "disable", "--dry-run")
+		execute(t, dir, "doctor")
+		execute(t, dir, "disable")
+		execute(t, dir, "disable")
+		missing(t, filepath.Join(base, primary))
+		missing(t, filepath.Join(base, plugin))
+		refuse(t, dir, "install")
+		execute(t, dir, "enable", "--dry-run")
+		if !strings.Contains(execute(t, dir, "doctor"), "disabled") {
+			t.Fatal("not paused")
+		}
+		execute(t, dir, "enable")
+		execute(t, dir, "enable")
+		execute(t, dir, "doctor")
+		if read(t, filepath.Join(base, receipt)) != original {
+			t.Fatal("changes after toggle")
+		}
+		execute(t, dir, "install", "--context", "128k")
+		execute(t, dir, "disable")
+		execute(t, dir, "uninstall", "--dry-run")
+		execute(t, dir, "doctor")
+		execute(t, dir, "uninstall")
+		missing(t, base)
+	}
+}
+
+func TestTogglePreservesForeignData(t *testing.T) {
+	dir := t.TempDir()
+	base := filepath.Join(dir, ".vibe")
+	if err := os.MkdirAll(filepath.Join(base, "plugins"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	execute(t, dir, "install", "--mode", "static")
+	hidden := filepath.Join(base, location(primary, true))
+	write(t, hidden, "mine")
+	refuse(t, dir, "disable")
+	if read(t, hidden) != "mine" {
+		t.Fatal("overwritten")
+	}
+	if err := os.Remove(hidden); err != nil {
+		t.Fatal(err)
+	}
+	execute(t, dir, "disable")
+	original := read(t, hidden)
+	write(t, hidden, "modified")
+	refuse(t, dir, "enable")
+	refuse(t, dir, "uninstall")
+	write(t, hidden, original)
+	active := filepath.Join(base, primary)
+	write(t, active, "new user agent")
+	refuse(t, dir, "enable")
+	execute(t, dir, "uninstall")
+	if read(t, active) != "new user agent" {
+		t.Fatal("overwritten")
+	}
+	if entries, err := os.ReadDir(filepath.Join(base, "plugins")); err != nil || len(entries) != 0 {
+		t.Fatal(entries, err)
+	}
+	missing(t, hidden)
+	missing(t, filepath.Join(base, location(plugin, true)))
+	missing(t, filepath.Join(base, receipt))
+}
+
+func TestToggleRollback(t *testing.T) {
+	dir := t.TempDir()
+	base := filepath.Join(dir, ".vibe")
+	execute(t, dir, "install", "--mode", "static")
+	for _, cmd := range []string{"disable", "enable"} {
+		before, err := inspect(base)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for fail := 1; fail <= 4; fail++ {
+			n := 0
+			err := toggle(base, before, func(from, to string) error {
+				n++
+				if n == fail {
+					return errors.New("simulated rename failure")
+				}
+				return os.Rename(from, to)
+			})
+			if err == nil {
+				t.Fatal("missing failure")
+			}
+			current, err := inspect(base)
+			if err != nil || current.Disabled != before.Disabled {
+				t.Fatal(current, err)
+			}
+		}
+		execute(t, dir, cmd)
+	}
+	execute(t, dir, "uninstall")
+	missing(t, base)
+}
+
+func TestSeparateScopes(t *testing.T) {
+	dir := t.TempDir()
+	home := filepath.Join(t.TempDir(), "user")
+	t.Setenv("VIBE_HOME", home)
+	t.Chdir(dir)
+	if err := run([]string{"install", "--user"}, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	execute(t, dir, "install")
+	if !strings.Contains(execute(t, dir, "disable"), "user scope") {
+		t.Fatal("missing shadow warning")
+	}
+	if err := run([]string{"doctor", "--user"}, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	execute(t, dir, "uninstall")
+	missing(t, filepath.Join(dir, ".vibe"))
+	if err := run([]string{"uninstall", "--user"}, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	missing(t, home)
 }

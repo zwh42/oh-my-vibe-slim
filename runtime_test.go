@@ -63,11 +63,37 @@ func fakeSummary(t *testing.T, dir, alias string, window, used int) {
 	write(t, filepath.Join(dir, "listing-summary.json"), string(data))
 }
 
+func TestSingleModelTurnBudgets(t *testing.T) {
+	project := t.TempDir()
+	const config = `active_model="local"
+[models.local]
+provider="custom"
+max_context_length=`
+	path := filepath.Join(project, ".vibe/config.toml")
+	write(t, path, config+"64000\n")
+	for agent, want := range map[string]string{
+		"omv":        "Concurrent readers at most 1.",
+		"omv:fixer":  "within 320 tokens",
+		"omv:oracle": "within 320 tokens",
+	} {
+		got := turnBudget(turn{Event: "pre_agent", CWD: project, Agent: agent}, policy{Project: filepath.Join(project, ".vibe")})
+		if !strings.Contains(got, "(<128K tier)") || !strings.Contains(got, want) {
+			t.Errorf("%s: %s", agent, got)
+		}
+	}
+	// A wide window permits extra readers but should not prompt a fan-out.
+	write(t, path, config+"1000000\n")
+	got := turnBudget(turn{Event: "pre_agent", CWD: project, Agent: "omv"}, policy{Project: filepath.Join(project, ".vibe")})
+	if !strings.Contains(got, "at most 4.") || !strings.Contains(got, "Work sequentially by default.") {
+		t.Fatal(got)
+	}
+}
+
 func TestSessionBudgets(t *testing.T) {
 	project := t.TempDir()
 	dir := filepath.Join(t.TempDir(), "session")
 	event := turn{Event: "pre_agent", Session: "session", Dir: dir, CWD: project, Agent: "omv"}
-	p := policy{Models: aliases{"omv": "old", "oracle": "small"}}
+	p := policy{Project: filepath.Join(project, ".vibe"), Models: aliases{"omv": "old", "oracle": "small"}}
 	write(t, filepath.Join(project, ".vibe/config.toml"), `[models.old]
 max_context_length=64000
 [models.small]
@@ -88,7 +114,8 @@ max_context_length=128000
 	} {
 		fakeSummary(t, dir, tc.model, tc.n, tc.used)
 		got := turnBudget(event, p)
-		if !strings.Contains(got, "("+tc.want+" tier)") || strings.Contains(got, "private") {
+		if !strings.Contains(got, "("+tc.want+" tier)") || strings.Contains(got, "private") ||
+			strings.Contains(got, "handoff in chat") != (tc.used >= 128000) {
 			t.Error(tc, got)
 		}
 	}
@@ -102,7 +129,7 @@ max_context_length=128000
 		t.Fatal(got)
 	}
 	fakeSummary(t, dir, "wide", 1048576, 200000)
-	if got := turnBudget(child, p); !strings.Contains(got, "within 320") {
+	if got := turnBudget(child, p); !strings.Contains(got, "within 320") || strings.Contains(got, "handoff in chat") {
 		t.Fatal(got)
 	}
 	event.Session = "another"
@@ -121,6 +148,8 @@ func TestHookScope(t *testing.T) {
 	}{
 		{"omv", "private", true}, {"omv:oracle", "private", true}, {"other", "private", false},
 		{"main", "/omv:plan private", true}, {"main", `<skill_content name="omv:review">`, true},
+		{"main", "/omv:auto private", true}, {"main", `<skill_content name="omv:auto">`, true},
+		{"main", "/omv:automate private", false}, {"main", "/auto private", false},
 		{"main", "/omv:planet private", false}, {"main", "/omv:optional private", false}, {"explore", "private", false},
 	} {
 		event := turn{Event: "pre_agent", CWD: dir, Agent: tc.agent, Prompt: tc.prompt}
@@ -137,5 +166,20 @@ func TestHookScope(t *testing.T) {
 	hook(strings.NewReader("malformed"), &out)
 	if strings.TrimSpace(out.String()) != "{}" {
 		t.Fatal(out.String())
+	}
+}
+
+func TestHookIgnoresUnrelatedProject(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("VIBE_HOME", home)
+	t.Setenv("VIBE_ACTIVE_MODEL", "local")
+	dir := t.TempDir()
+	write(t, filepath.Join(home, "config.toml"), "[models.local]\nmax_context_length=64000")
+	write(t, filepath.Join(dir, ".vibe/config.toml"), "[models.local]\nmax_context_length=1000000")
+	for _, project := range []string{"", t.TempDir()} {
+		got := turnBudget(turn{Event: "pre_agent", CWD: dir, Agent: "omv"}, policy{Project: project})
+		if !strings.Contains(got, "(<128K tier)") {
+			t.Fatal(got)
+		}
 	}
 }

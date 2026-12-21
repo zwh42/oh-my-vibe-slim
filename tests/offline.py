@@ -79,7 +79,7 @@ def run(archive):
             )
         payload = {p[8:]: z.read(prefix + p) for p in entries if p.startswith("payload/")}
         verify(
-            len(payload) == 7
+            len(payload) == 8
             and all((ROOT / "payload" / name).read_bytes() == b for name, b in payload.items()),
             "portable payload matches source",
         )
@@ -138,8 +138,13 @@ def run(archive):
         )
         omv("uninstall", "--project", str(guided))
 
+        verify(not list(guided.iterdir()), "guided install leaves no files or directories")
+        omv("install", "--user", "--plugin-only")
+        omv("disable", "--user")
+        omv("uninstall", "--user")
+        verify(not (base / "user").exists(), "disabled user install removed without residue")
         omv("install")
-        omv("doctor")
+        verify("Try /omv:auto " in omv("doctor").stdout, "auto is the recommended entry point")
         root = project / ".vibe"
         plugin = root / "plugins/omv"
         runtime = plugin / ("omv-runtime" + suffix)
@@ -185,7 +190,7 @@ def run(archive):
             omv("doctor", "--user")
             omv("uninstall", "--user")
             verify(
-                not any(p.is_file() for p in (base / "user").rglob("*")),
+                not (base / "user").exists(),
                 "Linux user install and clean removal",
             )
             if Path("/dev/shm").is_dir() and os.access("/dev/shm", os.W_OK):
@@ -234,6 +239,12 @@ def run(archive):
             tomllib.loads(f.read_text(encoding="utf-8"))
         omv("install", "--context", "1m", "--context", "oracle=256K")
         omv("doctor")
+        auto = (plugin / "skills/auto/SKILL.md").read_text()
+        verify(
+            "1M+ tier" in auto
+            and all("omv:" + name in auto for name in ("plan", "deepwork", "review")),
+            "static auto includes the selected budget and all workflow names",
+        )
         primary = root / "agents/omv.toml"
         verify(
             "1M+ tier" in primary.read_text() and "omv:oracle use 2048/1024" in primary.read_text(),
@@ -248,7 +259,7 @@ def run(archive):
             "offline model selection",
         )
         plugin = root / "plugins/omv"
-        verify(len(list(plugin.rglob("SKILL.md"))) == 3, "packs are opt-in")
+        verify(len(list(plugin.rglob("SKILL.md"))) == 4, "packs are opt-in")
         if with_packs:
             omv("install", "--mode", "auto", "--with", "all")
             omv("doctor")
@@ -258,11 +269,18 @@ def run(archive):
                 "all optional skills, references and licenses installed from the binary",
             )
             verify(
-                len(list(plugin.rglob("SKILL.md"))) == 12, "three core and nine companion skills"
+                len(list(plugin.rglob("SKILL.md"))) == 13, "four core and nine companion skills"
+            )
+            omv("disable")
+            omv("enable")
+            omv("doctor")
+            verify(
+                all((plugin / path).read_bytes() == b for path, b in extras.items()),
+                "toggle restores exact companion files",
             )
             omv("install", "--with", "none")
             verify(
-                len(list(plugin.rglob("SKILL.md"))) == 3 and "local/review" in oracle.read_text(),
+                len(list(plugin.rglob("SKILL.md"))) == 4 and "local/review" in oracle.read_text(),
                 "removing optional packs preserves core and model choices",
             )
         else:
@@ -270,14 +288,13 @@ def run(archive):
             omv("doctor")
             verify(
                 sorted(p.parent.name for p in plugin.rglob("SKILL.md"))
-                == ["deepwork", "plan", "review"]
+                == ["auto", "deepwork", "plan", "review"]
                 and not (plugin / "licenses").exists(),
-                "core upgrade and runtime require only the three built-in workflows",
+                "core upgrade and runtime require only the four built-in commands",
             )
         omv("uninstall")
         verify(
-            not any(p.is_file() for p in root.rglob("*"))
-            and not any(p.is_file() for p in (base / "user").rglob("*")),
+            not root.exists() and not (base / "user").exists(),
             "clean removal without user config changes",
         )
         if prefix:

@@ -28,10 +28,10 @@ var goLicense string
 var tomlLicense string
 
 const (
-	target  = "3.2.7"
-	plugin  = "plugins/omv"
-	primary = "agents/omv.toml"
-	receipt = ".omv-slim.json"
+	minVibeVersion = "3.2.7"
+	plugin         = "plugins/omv"
+	primary        = "agents/omv.toml"
+	receipt        = ".omv-slim.json"
 )
 
 var roleFiles = map[string]string{
@@ -49,7 +49,7 @@ func version() string {
 	return manifest.Version
 }
 
-const help = `Usage: omv install|doctor|uninstall [--project DIR | --user] [options]
+const help = `Usage: omv install|doctor|disable|enable|uninstall [--project DIR | --user] [options]
        omv setup [--lang en|zh-CN] [--project DIR | --user] [--dry-run]
        omv guide [en|zh-CN]
        omv version|licenses
@@ -66,7 +66,7 @@ Install options:
   --context [ROLE=]N    Working window in tokens (e.g. 256k, oracle=128k, 1m).
                         auto clears all overrides. ROLE=auto clears one.
   --json                Machine-readable install preview. Requires --dry-run and an explicit target.
-  --dry-run             Check for conflicts without writing (also uninstall).
+  --dry-run             Check for conflicts without writing (also disable, enable, uninstall).
 
 Reinstall preserves packs, models and context overrides. Changed or foreign files block updates
 and removal. Doctor checks local files only, without launching Vibe.`
@@ -118,7 +118,7 @@ func run(args []string, out io.Writer) error {
 	return runCommand(args, out, nil)
 }
 
-func runCommand(args []string, out io.Writer, preview *installPlan) error {
+func runCommand(args []string, out io.Writer, preview *installPlan) (result error) {
 	if len(args) == 0 || args[0] == "help" || args[0] == "--help" || args[0] == "-h" {
 		fmt.Fprintln(out, help)
 		return nil
@@ -136,9 +136,9 @@ func runCommand(args []string, out io.Writer, preview *installPlan) error {
 		fmt.Fprint(out, tomlLicense)
 		return nil
 	case "version", "--version":
-		fmt.Fprintf(out, "omv %s %s (Mistral Vibe CLI %s)\n", version(), edition, target)
+		fmt.Fprintf(out, "omv %s %s (Mistral Vibe CLI >= %s)\n", version(), edition, minVibeVersion)
 		return nil
-	case "install", "uninstall", "doctor":
+	case "install", "uninstall", "doctor", "disable", "enable":
 	default:
 		return fmt.Errorf("unknown command %q. Run omv --help", cmd)
 	}
@@ -218,24 +218,32 @@ func runCommand(args []string, out io.Writer, preview *installPlan) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "OMV %s %s  |  Vibe CLI %s  |  %s\n", version(), edition, target, base)
+	fmt.Fprintf(out, "OMV %s %s  |  Vibe CLI >= %s  |  %s\n", version(), edition, minVibeVersion, base)
 	if err := checkDirs(base); err != nil {
 		return err
 	}
+	var created, cleanup createdDirs
+	if cmd == "disable" || cmd == "uninstall" || cmd == "doctor" {
+		warnOtherScope(out, base, *user)
+	}
 	if !dry && cmd != "doctor" {
-		if cmd == "uninstall" {
-			if _, err := os.Lstat(base); os.IsNotExist(err) {
-				return errors.New("no managed installation")
+		defer func() { result = errors.Join(result, cleanup.cleanup(base)) }()
+		if cmd == "install" {
+			if err := os.MkdirAll(filepath.Dir(base), 0700); err != nil {
+				return err
 			}
-		}
-		if err := os.MkdirAll(base, 0700); err != nil {
-			return err
+			if err := ensureDir(base, &created.Base); err != nil {
+				return err
+			}
+			cleanup.Base = created.Base
+		} else if _, err := os.Lstat(base); os.IsNotExist(err) {
+			return errors.New("no managed installation")
 		}
 		lock := filepath.Join(base, ".omv-slim.lock")
 		if err := os.Mkdir(lock, 0700); err != nil {
 			return fmt.Errorf("cannot acquire install lock: %w", err)
 		}
-		defer os.Remove(lock)
+		defer func() { result = errors.Join(result, os.Remove(lock)) }()
 	}
 	prev, err := inspect(base)
 	if err != nil {
@@ -249,11 +257,38 @@ func runCommand(args []string, out io.Writer, preview *installPlan) error {
 			fmt.Fprintln(out, "Would remove the verified OMV installation.")
 			return nil
 		}
-		if err := replace(base, prev.PluginOnly, nil, os.Rename); err != nil {
+		if err := replace(base, prev.PluginOnly, prev.Disabled, nil, os.Rename); err != nil {
 			return err
 		}
+		cleanup = prev.Created
 		fmt.Fprintln(out, "Removed OMV. Start a new Vibe session.")
 		return nil
+	}
+	if cmd == "disable" || cmd == "enable" {
+		disabled := cmd == "disable"
+		if prev.Disabled == disabled {
+			fmt.Fprintf(out, "Already %sd. No changes made.\n", cmd)
+			return nil
+		}
+		if err := checkVacant(base, prev.PluginOnly, disabled); err != nil {
+			return err
+		}
+		if dry {
+			fmt.Fprintf(out, "Would %s OMV. No changes made.\n", cmd)
+			return nil
+		}
+		if err := toggle(base, prev, os.Rename); err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "OMV %sd. Start a new Vibe session.\n", cmd)
+		return nil
+	}
+	if prev != nil && prev.Disabled {
+		if cmd == "doctor" {
+			fmt.Fprintf(out, "OMV %s disabled. %d stored files verified. Use enable to restore.\n", prev.Version, len(prev.Files))
+			return nil
+		}
+		return errors.New("OMV is disabled. Run enable before updating")
 	}
 	manual := windows{}
 	models := aliases{}
@@ -300,7 +335,7 @@ func runCommand(args []string, out io.Writer, preview *installPlan) error {
 	}
 	if preview != nil {
 		*preview = installPlan{
-			Version: version(), Edition: edition, VibeCLI: target, Directory: base,
+			Version: version(), Edition: edition, VibeCLI: minVibeVersion, Directory: base,
 			Scope: "project", Mode: mode, PluginOnly: only, Models: models, Contexts: manual,
 			Packs: append([]string{}, selected...), Roles: map[string]windowPreview{},
 		}
@@ -327,7 +362,7 @@ func runCommand(args []string, out io.Writer, preview *installPlan) error {
 		fmt.Fprintln(out, "Core skills only.")
 	}
 	if prev == nil {
-		if err := checkVacant(base, only); err != nil {
+		if err := checkVacant(base, only, false); err != nil {
 			return err
 		}
 	}
@@ -371,14 +406,30 @@ func runCommand(args []string, out io.Writer, preview *installPlan) error {
 	} else if same {
 		fmt.Fprintln(out, "Already installed. No changes made.")
 	} else {
+		if prev != nil {
+			next.Created = prev.Created
+		} else {
+			if err := ensureDir(filepath.Join(base, "plugins"), &created.Plugins); err != nil {
+				return err
+			}
+			cleanup = created
+			if !only {
+				if err := ensureDir(filepath.Join(base, "agents"), &created.Agents); err != nil {
+					return err
+				}
+			}
+			cleanup = created
+			next.Created = created
+		}
 		data, err := json.MarshalIndent(next, "", "  ")
 		if err != nil {
 			return err
 		}
 		files[receipt] = append(data, '\n')
-		if err := replace(base, only, files, os.Rename); err != nil {
+		if err := replace(base, only, false, files, os.Rename); err != nil {
 			return err
 		}
+		cleanup = createdDirs{}
 		fmt.Fprintf(out, "Installed %d managed files.\n", len(next.Files))
 	}
 	if only {
@@ -386,8 +437,29 @@ func runCommand(args []string, out io.Writer, preview *installPlan) error {
 	} else {
 		fmt.Fprintln(out, "Start a new session: vibe --agent omv")
 	}
-	fmt.Fprintln(out, "Try /omv:plan, /omv:deepwork or /omv:review.")
+	fmt.Fprintln(out, "Try /omv:auto followed by your task.")
 	return nil
+}
+
+// A project plugin can mask a separate user installation. Do not edit it.
+func warnOtherScope(out io.Writer, base string, user bool) {
+	other, scope := vibeHome(), "user"
+	if user {
+		other, scope = ".vibe", "current project"
+	}
+	if other == "" {
+		return
+	}
+	dir, err := filepath.Abs(other)
+	if err != nil || dir == base {
+		return
+	}
+	for _, name := range []string{plugin + "/plugin.json", primary} {
+		if _, err := os.Lstat(filepath.Join(dir, name)); err == nil {
+			fmt.Fprintf(out, "Note: another OMV path exists at %s scope (%s). It may still load. Check /plugins in a fresh session.\n", scope, dir)
+			return
+		}
+	}
 }
 
 func main() {

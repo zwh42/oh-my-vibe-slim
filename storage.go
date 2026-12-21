@@ -13,7 +13,16 @@ import (
 	"strings"
 )
 
+// Only clean up empty directories we created. Old receipts default to none.
+type createdDirs struct {
+	Base    bool `json:"base,omitempty"`
+	Plugins bool `json:"plugins,omitempty"`
+	Agents  bool `json:"agents,omitempty"`
+}
+
 type installation struct {
+	Created    createdDirs       `json:"created_dirs"`
+	Disabled   bool              `json:"disabled,omitempty"`
 	Mode       string            `json:"mode,omitempty"`
 	Contexts   windows           `json:"contexts,omitempty"`
 	Packs      []string          `json:"packs,omitempty"`
@@ -58,8 +67,24 @@ func roots(only bool) []string {
 	return append(names, receipt)
 }
 
-func checkVacant(base string, only bool) error {
-	for _, name := range roots(only) {
+func location(name string, disabled bool) string {
+	if disabled {
+		switch name {
+		case plugin:
+			return ".omv-slim-plugin"
+		case primary:
+			return ".omv-slim-agent"
+		}
+	}
+	return name
+}
+
+func checkVacant(base string, only bool, disabled bool) error {
+	for _, root := range roots(only) {
+		if root == receipt {
+			continue
+		}
+		name := location(root, disabled)
 		path := filepath.Join(base, name)
 		if _, err := os.Lstat(path); err == nil {
 			return fmt.Errorf("unmanaged path already exists: %s", path)
@@ -101,7 +126,7 @@ func inspect(base string) (*installation, error) {
 		return nil, err
 	}
 	var prev installation
-	if json.Unmarshal(data, &prev) != nil || prev.Format != 1 || (prev.Mode != "" && prev.Mode != "auto" && prev.Mode != "static") || prev.Version == "" ||
+	if json.Unmarshal(data, &prev) != nil || (prev.Format != 1 && prev.Format != 2) || (prev.Format == 2) != prev.Disabled || (prev.Mode != "" && prev.Mode != "auto" && prev.Mode != "static") || prev.Version == "" ||
 		prev.Files[plugin+"/plugin.json"] == "" || (prev.Files[primary] != "") == prev.PluginOnly {
 		return nil, fmt.Errorf("invalid receipt: %s", path)
 	}
@@ -120,15 +145,16 @@ func inspect(base string) (*installation, error) {
 		if root == receipt {
 			continue
 		}
-		err = filepath.WalkDir(filepath.Join(base, root), func(p string, d fs.DirEntry, err error) error {
+		start := filepath.Join(base, location(root, prev.Disabled))
+		err = filepath.WalkDir(start, func(p string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return err
 			}
-			rel, err := filepath.Rel(base, p)
+			rel, err := filepath.Rel(start, p)
 			if err != nil {
 				return err
 			}
-			name := filepath.ToSlash(rel)
+			name := filepath.ToSlash(filepath.Join(root, rel))
 			if d.IsDir() {
 				for f := range prev.Files {
 					if strings.HasPrefix(f, name+"/") {
@@ -164,7 +190,7 @@ type renameFunc func(string, string) error
 
 // Stage and back up on the same filesystem. Reverse completed moves on error.
 // Keep the staging directory for manual recovery if rollback itself fails.
-func replace(base string, only bool, files map[string][]byte, rename renameFunc) (result error) {
+func transaction(base string, apply func(string, renameFunc) error, rename renameFunc) (result error) {
 	stage, err := os.MkdirTemp(base, ".omv-stage-")
 	if err != nil {
 		return err
@@ -190,25 +216,6 @@ func replace(base string, only bool, files map[string][]byte, rename renameFunc)
 			result = errors.Join(result, fmt.Errorf("cleanup %s: %w", stage, err))
 		}
 	}()
-	incoming := filepath.Join(stage, "new")
-	for name, data := range files {
-		path := filepath.Join(incoming, name)
-		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-			return err
-		}
-		mode := os.FileMode(0600)
-		if name == runtimePath() {
-			mode = 0700
-		}
-		if err := os.WriteFile(path, data, mode); err != nil {
-			return err
-		}
-		if name == runtimePath() {
-			if err := checkExecutable(path); err != nil {
-				return err
-			}
-		}
-	}
 	transfer := func(from, to string) error {
 		if err := os.MkdirAll(filepath.Dir(to), 0700); err != nil {
 			return err
@@ -219,20 +226,123 @@ func replace(base string, only bool, files map[string][]byte, rename renameFunc)
 		done = append(done, move{from, to})
 		return nil
 	}
-	for _, name := range roots(only) {
-		dest := filepath.Join(base, name)
-		if _, err := os.Lstat(dest); err == nil {
-			if err := transfer(dest, filepath.Join(stage, "old", name)); err != nil {
+	return apply(stage, transfer)
+}
+
+func replace(base string, only, disabled bool, files map[string][]byte, rename renameFunc) error {
+	return transaction(base, func(stage string, transfer renameFunc) error {
+		incoming := filepath.Join(stage, "new")
+		for name, data := range files {
+			path := filepath.Join(incoming, name)
+			if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 				return err
 			}
-		} else if !os.IsNotExist(err) {
+			mode := os.FileMode(0600)
+			if name == runtimePath() {
+				mode = 0700
+			}
+			if err := os.WriteFile(path, data, mode); err != nil {
+				return err
+			}
+			if name == runtimePath() {
+				if err := checkExecutable(path); err != nil {
+					return err
+				}
+			}
+		}
+		for _, name := range roots(only) {
+			dest := filepath.Join(base, location(name, disabled))
+			if _, err := os.Lstat(dest); err == nil {
+				if err := transfer(dest, filepath.Join(stage, "old", name)); err != nil {
+					return err
+				}
+			} else if !os.IsNotExist(err) {
+				return err
+			}
+			if files != nil {
+				if err := transfer(filepath.Join(incoming, name), dest); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}, rename)
+}
+
+// Move the verified roots out of Vibe's search paths. Keep the bytes intact,
+// including the original runtime, even when toggled by another edition.
+func toggle(base string, prev *installation, rename renameFunc) error {
+	next := *prev
+	next.Disabled = !prev.Disabled
+	// Older installers must not treat the empty active paths as managed.
+	next.Format = 1
+	if next.Disabled {
+		next.Format = 2
+	}
+	data, err := json.MarshalIndent(next, "", "  ")
+	if err != nil {
+		return err
+	}
+	return transaction(base, func(stage string, transfer renameFunc) error {
+		incoming := filepath.Join(stage, "new")
+		if err := os.WriteFile(incoming, append(data, '\n'), 0600); err != nil {
 			return err
 		}
-		if files != nil {
-			if err := transfer(filepath.Join(incoming, name), dest); err != nil {
+		for _, name := range roots(prev.PluginOnly) {
+			if name == receipt {
+				continue
+			}
+			from := filepath.Join(base, location(name, prev.Disabled))
+			to := filepath.Join(base, location(name, next.Disabled))
+			if err := transfer(from, to); err != nil {
 				return err
 			}
 		}
+		path := filepath.Join(base, receipt)
+		if err := transfer(path, filepath.Join(stage, "old")); err != nil {
+			return err
+		}
+		return transfer(incoming, path)
+	}, rename)
+}
+
+// Never follow links, recursively delete, or remove populated user directories.
+func (c createdDirs) cleanup(base string) error {
+	var result error
+	for _, item := range []struct {
+		name  string
+		owned bool
+	}{
+		{"plugins", c.Plugins}, {"agents", c.Agents}, {"", c.Base},
+	} {
+		if !item.owned {
+			continue
+		}
+		path := filepath.Join(base, item.name)
+		st, err := os.Lstat(path)
+		if os.IsNotExist(err) || (err == nil && !st.IsDir()) {
+			continue
+		}
+		if err != nil {
+			result = errors.Join(result, err)
+			continue
+		}
+		entries, err := os.ReadDir(path)
+		if err == nil && len(entries) == 0 {
+			err = os.Remove(path)
+		}
+		result = errors.Join(result, err)
 	}
+	return result
+}
+
+func ensureDir(path string, owned *bool) error {
+	if err := os.Mkdir(path, 0700); err != nil {
+		if os.IsExist(err) {
+			return nil
+		}
+		return err
+	}
+	*owned = true
 	return nil
 }

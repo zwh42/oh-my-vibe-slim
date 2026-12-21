@@ -77,7 +77,7 @@ type roleBudget struct {
 	budget
 }
 
-// Only versioned Mistral IDs with known windows in the targeted CLI.
+// Only versioned Mistral IDs with known windows in the minimum supported CLI.
 // Dynamic defaults, remote catalogs and custom endpoints require local facts.
 func knownWindow(alias string, m modelSettings) int {
 	if m.provider != "" && m.provider != "mistral" {
@@ -108,7 +108,7 @@ func resolve(c vibeSettings, models aliases, manual windows) map[string]roleBudg
 		}
 		n, source := c.models[alias].window, "config"
 		if n == 0 {
-			n, source = knownWindow(alias, c.models[alias]), "Vibe "+target
+			n, source = knownWindow(alias, c.models[alias]), "Vibe "+minVibeVersion
 		}
 		if manual[r] > 0 {
 			if n > 0 && n < manual[r] {
@@ -173,7 +173,7 @@ func budgetLine(role string, roles map[string]roleBudget) string {
 			line += fmt.Sprintf(" For omv:%s use %d/%d tokens respectively.", r, child.brief, child.reply)
 		}
 	}
-	return line + " Batch extra reviews. Pass focused excerpts and paths. Summarize decisions, failed checks and next steps between phases."
+	return line + " Work sequentially by default. Parallelize only independent reads. Pass paths and short excerpts. Keep decisions, failed checks and next steps."
 }
 
 func configure(files map[string][]byte, base string, user, only bool, models aliases, manual windows, mode string, out io.Writer, preview *installPlan) error {
@@ -233,7 +233,11 @@ func configure(files map[string][]byte, base string, user, only bool, models ali
 		files[path] = bytes.Replace(data, before, []byte(line), 1)
 	}
 	if mode == "auto" {
-		return addRuntime(files, base, policy{Models: models, Contexts: manual})
+		p := policy{Models: models, Contexts: manual}
+		if !user {
+			p.Project = base
+		}
+		return addRuntime(files, base, p)
 	}
 	for _, alias := range slices.Sorted(maps.Keys(native)) {
 		q, _ := json.Marshal(alias)

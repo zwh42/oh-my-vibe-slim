@@ -28,7 +28,7 @@ func TestOptionalPacks(t *testing.T) {
 	execute(t, dir, "install", "--with", "all")
 	execute(t, dir, "install", "--model", "fixer=small")
 	status := execute(t, dir, "doctor")
-	if strings.Count(strings.Split(status, "Try ")[0], "/omv:") != 12 || !strings.Contains(status, "matt, ponytail, pstack") || !strings.Contains(status, "oracle = local") {
+	if strings.Count(strings.Split(status, "Try ")[0], "/omv:") != 13 || !strings.Contains(status, "matt, ponytail, pstack") || !strings.Contains(status, "oracle = local") {
 		t.Fatal(status)
 	}
 	read(t, ponytail)
