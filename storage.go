@@ -14,6 +14,7 @@ import (
 )
 
 type installation struct {
+	Packs      []string          `json:"packs,omitempty"`
 	Format     int               `json:"format"`
 	Version    string            `json:"version"`
 	PluginOnly bool              `json:"plugin_only"`
@@ -26,7 +27,7 @@ func record(files map[string][]byte, only bool, models aliases) *installation {
 	for name, b := range files {
 		sums[name] = fmt.Sprintf("%x", sha256.Sum256(b))
 	}
-	return &installation{1, version(), only, models, sums}
+	return &installation{Format: 1, Version: version(), PluginOnly: only, Models: models, Files: sums}
 }
 
 func checkDirs(base string) error {

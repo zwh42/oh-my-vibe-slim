@@ -12,12 +12,12 @@ OMV 为 **Mistral Vibe CLI 3.2.7** 提供三个工作流。可以单独使用命
 
 ## 离线安装
 
-从 Releases 下载 `oh-my-vibe-slim-1.0.0-offline.zip` 及配套的 `.sha256` 文件，传到目标机。GitHub 自动生成的源码压缩包不含安装器。macOS 可在解压前运行以下命令。Linux 可使用 `sha256sum -c`，Windows 可用 `Get-FileHash` 对照校验值。
+从 Releases 下载 `oh-my-vibe-slim-1.1.0-offline.zip` 及配套的 `.sha256` 文件，传到目标机。GitHub 自动生成的源码压缩包不含安装器。macOS 可在解压前运行以下命令。Linux 可使用 `sha256sum -c`，Windows 可用 `Get-FileHash` 对照校验值。
 
 ```sh
-shasum -a 256 -c oh-my-vibe-slim-1.0.0-offline.zip.sha256
-unzip oh-my-vibe-slim-1.0.0-offline.zip
-cd oh-my-vibe-slim-1.0.0-offline
+shasum -a 256 -c oh-my-vibe-slim-1.1.0-offline.zip.sha256
+unzip oh-my-vibe-slim-1.1.0-offline.zip
+cd oh-my-vibe-slim-1.1.0-offline
 ```
 
 | 系统 | Apple 芯片或 ARM64 | Intel 或 AMD x64 |
@@ -41,11 +41,41 @@ Windows PowerShell 示例为 `./bin/omv-windows-amd64.exe install --project C:\w
 
 在已信任的项目里开启新会话，用 `/plugins` 确认已加载 `omv`，输入 `/omv:` 查看命令。默认安装到当前目录的 `.vibe/`。需要为当前用户安装时，每条命令都用 `--user` 替代 `--project DIR`，优先读取 `VIBE_HOME`，默认使用 `~/.vibe`。
 
-**离线范围**。每个安装器都内嵌全部 7 个插件和代理文件。安装不联网，无需运行时、包管理器、MCP 服务或密钥。Vibe CLI、推理服务与模型权重单独准备。如需断网运行模型，请在 Vibe 中配置支持工具调用的本地模型，并检查宿主的网络设置。插件不会替宿主禁用网络。
+**离线范围**。每个安装器都内嵌 7 个核心文件和全部可选技能包。安装不联网，无需运行时、包管理器、MCP 服务或密钥。Vibe CLI、推理服务与模型权重单独准备。如需断网运行模型，请在 Vibe 中配置支持工具调用的本地模型，并检查宿主的网络设置。插件不会替宿主禁用网络。
+
+## 配合其他技能使用
+
+**已有技能可以继续用。** 在同一条消息中用空格分隔命令，Vibe 会加载对应技能。请以当前会话的斜杠菜单为准。例如，已加载原生 pstack 和本地 Ponytail 时，可以输入 `/omv:deepwork /pstack:tdd /ponytail 修复空筛选条件的回归问题`。如果你的命令名是 `/pstack-tdd`，就写这个全名。裸命令 `/tdd` 可能属于另一个作者。OMV 不会改写共享目录，也不要求重复安装外部技能。
+
+**在没有外部技能的离线机器上**，可从安装器直接启用精选适配版。升级 1.0.0 时使用与上次相同的安装位置。
+
+```sh
+"$OMV" install --project "$PROJECT" --with all
+"$OMV" doctor --project "$PROJECT"
+```
+
+| 可选包 | 命令 | 用途 |
+| --- | --- | --- |
+| [pstack](https://github.com/cursor/plugins/tree/6e5454d3122958dd6a90e7299668a37cf2440ec3/pstack) | `/omv:pstack-sharpen`、`/omv:pstack-tdd`、`/omv:pstack-prove` | 澄清目标、复现缺陷、核验真实结果 |
+| [Matt Pocock](https://github.com/mattpocock/skills/tree/6634aff3416b6cd9cc6ac825ab68349096ff35eb) | `/omv:matt-grilling`、`/omv:matt-tdd`、`/omv:matt-code-review` | 需求访谈、按行为逐项测试、分别审查代码规范与需求 |
+| [Ponytail](https://github.com/DietrichGebert/ponytail/tree/c01848810e995f356b91dfcf5d1d24fa8c5dda67) | `/omv:ponytail`、`/omv:ponytail-review`、`/omv:ponytail-audit` | 最小完整实现、补丁审查、仓库审计 |
+
+重启会话后即可组合使用。下面每行是独立示例。
+
+```text
+/omv:plan /omv:matt-grilling 先讨论缓存失效策略，暂不改代码
+/omv:deepwork /omv:pstack-tdd /omv:ponytail 用最小改动修复空筛选条件的回归问题
+/omv:review /omv:matt-code-review 对照 main 和 docs/cache.md 审查本次修改
+/omv:review /omv:ponytail-review 检查补丁有没有不必要的复杂度
+```
+
+- 默认只安装核心功能。`--with pstack,matt` 会将选择替换为指定的两个包，`--with all` 启用三个，`--with none` 移除可选包。升级省略该参数时保留上次选择。`doctor` 可列出已安装的 OMV 命令。
+- 九个适配技能都需要用户显式调用。一个任务建议只选一种 TDD 方法。输入「停止 Ponytail」可结束该模式。主代理沿用选定的工作流，把约束传给子代理，自己运行检查。组合命令不扩大权限，原有只读要求仍然适用。
+- 三个精选包只含适配过的 Markdown、参考资料和许可文件。命令已加命名空间，依赖本地资料。未引入其他宿主专属的安装器、云端代理或会话钩子。原始版本和 MIT 许可见 [pstack](extras/pstack/licenses/pstack.txt)、[Matt Pocock](extras/matt/licenses/matt.txt) 和 [Ponytail](extras/ponytail/licenses/ponytail.txt)。已有的外部技能可能有自己的运行要求。
 
 ### 不运行安装器
 
-将 `payload/plugins/omv/` 整个目录复制到项目的 `.vibe/plugins/omv/`。需要主代理时，再将 `payload/agents/omv.toml` 复制到 `.vibe/agents/omv.toml`。先创建缺失的父目录，遇到重名文件时停止。手动安装没有安装记录，后续更新和卸载也需手动完成，卸载时只移除这两份副本。
+将 `payload/plugins/omv/` 整个目录复制到项目的 `.vibe/plugins/omv/`。需要主代理时，再将 `payload/agents/omv.toml` 复制到 `.vibe/agents/omv.toml`。先创建缺失的父目录，遇到重名文件时停止。使用可选包时，还需将相应 `extras/<包名>/` 下的 `skills` 和 `licenses` 合并到 `.vibe/plugins/omv/` 中，保留已有文件。手动安装没有安装记录，后续更新和卸载也需手动完成，卸载时只移除这两份副本。
 
 ## 模型与维护
 

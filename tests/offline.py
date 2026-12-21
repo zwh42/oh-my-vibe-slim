@@ -45,6 +45,11 @@ def run(archive):
             "all bundled files match SHA256SUMS",
         )
         data = z.read(prefix + member)
+        extras = {
+            path.split("/", 2)[2]: z.read(prefix + path)
+            for path in entries
+            if path.startswith("extras/")
+        }
         payload = {p[8:]: z.read(prefix + p) for p in entries if p.startswith("payload/")}
         verify(
             len(payload) == 7
@@ -95,6 +100,21 @@ def run(archive):
         verify(
             tomllib.loads(oracle.read_text(encoding="utf-8"))["active_model"] == "local/review",
             "offline model selection",
+        )
+        plugin = root / "plugins/omv"
+        verify(len(list(plugin.rglob("SKILL.md"))) == 3, "packs are opt-in")
+        omv("install", "--with", "all")
+        omv("doctor")
+        verify(
+            len(extras) == 15
+            and all((plugin / path).read_bytes() == b for path, b in extras.items()),
+            "all optional skills, references and licenses installed from the binary",
+        )
+        verify(len(list(plugin.rglob("SKILL.md"))) == 12, "three core and nine companion skills")
+        omv("install", "--with", "none")
+        verify(
+            len(list(plugin.rglob("SKILL.md"))) == 3 and "local/review" in oracle.read_text(),
+            "removing optional packs preserves core and model choices",
         )
         omv("uninstall")
         verify(

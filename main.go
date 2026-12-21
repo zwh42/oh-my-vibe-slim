@@ -12,12 +12,13 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 )
 
-//go:embed payload
+//go:embed payload extras
 var bundle embed.FS
 
 const (
@@ -49,12 +50,13 @@ Default: the current project's .vibe directory. --user selects VIBE_HOME
 or ~/.vibe. No network access, dependencies, or edits to config.toml.
 
 Install options:
+  --with PACKS          Replace optional skills: pstack,matt,ponytail, all or none.
   --plugin-only         Omit the optional omv primary agent on a fresh install.
   --model ROLE=ALIAS    Use a configured Vibe model (omv, oracle, fixer).
                         Repeat for more roles. ROLE= restores inheritance.
   --dry-run             Check for conflicts without writing (also uninstall).
 
-Reinstall preserves model choices. Changed or foreign files block updates
+Reinstall preserves packs and models. Changed or foreign files block updates
 and removal. Doctor checks local files only, without launching Vibe.`
 
 type aliases map[string]string
@@ -120,9 +122,20 @@ func run(args []string, out io.Writer) error {
 	user := flags.Bool("user", false, "install for the current user")
 	only, dry := false, false
 	changes := aliases{}
+	var selected []string
+	var explicit bool
 	if cmd == "install" {
 		flags.BoolVar(&only, "plugin-only", false, "omit primary agent")
 		flags.Var(changes, "model", "role=alias")
+		flags.Func("with", "optional skill packs", func(value string) error {
+			if explicit {
+				return errors.New("use one --with and a comma-separated list")
+			}
+			explicit = true
+			var err error
+			selected, err = selection(value)
+			return err
+		})
 	}
 	if cmd != "doctor" {
 		flags.BoolVar(&dry, "dry-run", false, "check only")
@@ -202,6 +215,9 @@ func run(args []string, out io.Writer) error {
 			return errors.New("uninstall before changing installation mode")
 		}
 		only = prev.PluginOnly
+		if !explicit {
+			selected = prev.Packs
+		}
 		models = prev.Models
 		if models == nil {
 			models = aliases{}
@@ -218,7 +234,16 @@ func run(args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	if err := addPacks(files, selected); err != nil {
+		return err
+	}
 	next := record(files, only, models)
+	next.Packs = selected
+	if len(selected) > 0 {
+		fmt.Fprintln(out, "Optional skill packs:", strings.Join(selected, ", "))
+	} else {
+		fmt.Fprintln(out, "Core skills only.")
+	}
 	if prev == nil {
 		if err := checkVacant(base, only); err != nil {
 			return err
@@ -229,7 +254,20 @@ func run(args []string, out io.Writer) error {
 		if !same {
 			return fmt.Errorf("installed %s differs from this bundle. Run install to update", prev.Version)
 		}
-		fmt.Fprintf(out, "OK: %d managed files verified. Models: %v (empty = inherit).\n", len(files), models)
+		fmt.Fprintf(out, "OK: %d managed files verified.\n", len(files))
+		var commands []string
+		for path := range files {
+			if name, ok := strings.CutPrefix(path, plugin+"/skills/"); ok && strings.HasSuffix(name, "/SKILL.md") {
+				commands = append(commands, "/omv:"+strings.TrimSuffix(name, "/SKILL.md"))
+			}
+		}
+		slices.Sort(commands)
+		fmt.Fprintln(out, "Installed commands:", strings.Join(commands, " "))
+		for _, role := range []string{"omv", "fixer", "oracle"} {
+			if alias := models[role]; alias != "" {
+				fmt.Fprintf(out, "Model %s = %s\n", role, alias)
+			}
+		}
 	} else if dry {
 		fmt.Fprintf(out, "Would install %d files. No changes made.\n", len(files))
 		return nil

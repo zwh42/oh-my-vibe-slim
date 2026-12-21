@@ -10,6 +10,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from uuid import uuid4
 
+import compatibility
+
 ROOT = Path(__file__).resolve().parents[1]
 BINARY = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else ROOT / "dist/omv"
 PROGRAM = """
@@ -51,6 +53,12 @@ def overlap(role):
 def reply(messages):
     system = str(messages[0]["content"])
     results = [str(m.get("content")) for m in messages if m["role"] == "tool"]
+    if any(
+        m["role"] == "user" and compatibility.PROMPT_MARKER in str(m["content"]) for m in messages
+    ):
+        if not results:
+            return call("skill", name=compatibility.MANUAL_ONLY)
+        return {"content": "END_OF_FIXTURE"}
     if not results and "Check sample.txt as explore" in str(messages[-1]):
         overlap("explore")
         return {"content": "EXPLORE_RETURN"}
@@ -147,26 +155,32 @@ alias = "review"
         VIBE_TEST_DISABLE_MODEL_PROBE="1",
         VIBE_TOKEN_STORE="file",
     )
-    proc = subprocess.run(
-        ["vibe", "--agent", "omv", "-p", "Parent test"],
-        env=env,
-        cwd=project,
-        stdin=subprocess.DEVNULL,
-        timeout=90,
-        capture_output=True,
-        text=True,
-    )
-    if proc.returncode or "END_OF_FIXTURE" not in proc.stdout:
-        raise RuntimeError(proc.stderr or proc.stdout or "Missing final reply")
-    if proc.stderr:
-        print(proc.stderr, file=sys.stderr)
+
+    def invoke(prompt):
+        start = len(requests)
+        proc = subprocess.run(
+            ["vibe", "--agent", "omv", "-p", prompt],
+            env=env,
+            cwd=project,
+            stdin=subprocess.DEVNULL,
+            timeout=90,
+            capture_output=True,
+            text=True,
+        )
+        if proc.returncode or "END_OF_FIXTURE" not in proc.stdout:
+            raise RuntimeError(proc.stderr or proc.stdout or "Missing final reply")
+        if proc.stderr:
+            print(proc.stderr, file=sys.stderr)
+        return [messages for _, messages in requests[start:]]
+
+    invoke("Parent test")
     parent = [m for _, m in requests if "You coordinate Oh My Vibe Slim" in str(m[0])]
     reviewer = [(model, m) for model, m in requests if "You are the OMV reviewer" in str(m[0])]
     writer = [(model, m) for model, m in requests if "You are the OMV implementer" in str(m[0])]
 
     def check(ok, message):
         if not ok:
-            raise RuntimeError("FAIL " + message + "\n" + proc.stderr)
+            raise RuntimeError("FAIL " + message)
         print("PASS", message)
 
     check(parent and "omv:deepwork" in str(parent[0][0]), "omv agent and skill discovery")
@@ -212,8 +226,7 @@ alias = "review"
         "all three results reached the parent",
     )
 
-    manage("doctor")
-    manage("uninstall")
+    compatibility.exercise(home, project, manage, invoke, check)
     check(
         (project / "sample.txt").exists() and not (project / ".vibe/plugins/omv").exists(),
         "uninstall kept the fixture",

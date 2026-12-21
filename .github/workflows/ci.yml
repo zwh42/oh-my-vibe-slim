@@ -68,7 +68,9 @@ jobs:
           cat > notes.md <<'NOTES'
           Download the **offline.zip** asset and its SHA-256 checksum. The archive includes six standalone installers, a manual plugin payload, and English and Chinese instructions. The automatic source archives omit the binaries.
 
-          请下载 **offline.zip** 离线包和配套校验文件。解压后查看 README.zh-CN.md。插件安装无需联网，Vibe CLI 和模型需单独准备。
+          Use `install --with all` to enable the optional pstack, Matt Pocock and Ponytail skill packs. Existing external skills can also be combined with OMV directly.
+
+          请下载 **offline.zip** 离线包和配套校验文件。解压后查看 README.zh-CN.md。插件安装无需联网，Vibe CLI 和模型需单独准备。可用 `install --with all` 离线添加九个可选技能。
           NOTES
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "Oh My Vibe Slim $GITHUB_REF_NAME" --notes-file notes.md \

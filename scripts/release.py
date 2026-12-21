@@ -66,13 +66,16 @@ with tempfile.TemporaryDirectory(dir=dist) as scratch:
     files = dict(builds(folder))
     for doc in ("README.md", "README.zh-CN.md", "GO-LICENSE.txt", "CHANGELOG.md"):
         files[doc] = (root / doc).read_bytes()
-    for path in sorted((root / "payload").rglob("*")):
-        if path.is_symlink():
-            raise RuntimeError(f"symlink inside payload: {path}")
-        if path.is_file() and not path.name.startswith("."):
-            files[path.relative_to(root).as_posix()] = path.read_bytes()
-    if len(files) != 17:
-        raise RuntimeError("unexpected release file count, inspect payload")
+    for folder_name, expected in [("payload", 7), ("extras", 15)]:
+        count = 0
+        for path in sorted((root / folder_name).rglob("*")):
+            if path.is_symlink():
+                raise RuntimeError(f"symlink inside {folder_name}: {path}")
+            if path.is_file() and not path.name.startswith("."):
+                files[path.relative_to(root).as_posix()] = path.read_bytes()
+                count += 1
+        if count != expected:
+            raise RuntimeError(f"unexpected release file count for {folder_name}: {count}")
     sums = "".join(f"{sha(data)}  {path}\n" for path, data in sorted(files.items()))
     staged = folder / archive.name
     with ZipFile(staged, "w") as z:
