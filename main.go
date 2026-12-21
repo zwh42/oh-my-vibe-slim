@@ -54,9 +54,11 @@ Install options:
   --plugin-only         Omit the optional omv primary agent on a fresh install.
   --model ROLE=ALIAS    Use a configured Vibe model (omv, oracle, fixer).
                         Repeat for more roles. ROLE= restores inheritance.
+  --context [ROLE=]N    Window in tokens (e.g. 256k, oracle=128k, 1m).
+                        auto clears all overrides. ROLE=auto clears one.
   --dry-run             Check for conflicts without writing (also uninstall).
 
-Reinstall preserves packs and models. Changed or foreign files block updates
+Reinstall preserves packs, models and context overrides. Changed or foreign files block updates
 and removal. Doctor checks local files only, without launching Vibe.`
 
 type aliases map[string]string
@@ -122,10 +124,12 @@ func run(args []string, out io.Writer) error {
 	user := flags.Bool("user", false, "install for the current user")
 	only, dry := false, false
 	changes := aliases{}
+	contextChanges := windows{}
 	var selected []string
 	var explicit bool
 	if cmd == "install" {
 		flags.BoolVar(&only, "plugin-only", false, "omit primary agent")
+		flags.Func("context", "context window", contextChanges.set)
 		flags.Var(changes, "model", "role=alias")
 		flags.Func("with", "optional skill packs", func(value string) error {
 			if explicit {
@@ -151,13 +155,9 @@ func run(args []string, out io.Writer) error {
 	}
 	dir := filepath.Join(*project, ".vibe")
 	if *user {
-		dir = os.Getenv("VIBE_HOME")
+		dir = vibeHome()
 		if dir == "" {
-			home, err := os.UserHomeDir()
-			if err != nil {
-				return err
-			}
-			dir = filepath.Join(home, ".vibe")
+			return errors.New("cannot determine Vibe home")
 		}
 	} else {
 		root := *project
@@ -209,6 +209,7 @@ func run(args []string, out io.Writer) error {
 		fmt.Fprintln(out, "Removed OMV. Start a new Vibe session.")
 		return nil
 	}
+	manual := windows{}
 	models := aliases{}
 	if prev != nil {
 		if only && !prev.PluginOnly {
@@ -218,20 +219,34 @@ func run(args []string, out io.Writer) error {
 		if !explicit {
 			selected = prev.Packs
 		}
+		maps.Copy(manual, prev.Contexts)
 		models = prev.Models
 		if models == nil {
 			models = aliases{}
 		}
 	}
 	for role, value := range changes {
+		if models[role] != value {
+			delete(manual, role)
+		}
 		if value == "" {
 			delete(models, role)
 		} else {
 			models[role] = value
 		}
 	}
+	for role, n := range contextChanges {
+		if n == 0 {
+			delete(manual, role)
+		} else {
+			manual[role] = n
+		}
+	}
 	files, err := render(only, models)
 	if err != nil {
+		return err
+	}
+	if err := configure(files, base, *user, only, models, manual, out); err != nil {
 		return err
 	}
 	if err := addPacks(files, selected); err != nil {
@@ -239,6 +254,7 @@ func run(args []string, out io.Writer) error {
 	}
 	next := record(files, only, models)
 	next.Packs = selected
+	next.Contexts = manual
 	if len(selected) > 0 {
 		fmt.Fprintln(out, "Optional skill packs:", strings.Join(selected, ", "))
 	} else {
@@ -249,10 +265,10 @@ func run(args []string, out io.Writer) error {
 			return err
 		}
 	}
-	same := prev != nil && prev.Version == next.Version && maps.Equal(prev.Files, next.Files)
+	same := prev != nil && prev.Version == next.Version && maps.Equal(prev.Files, next.Files) && maps.Equal(prev.Contexts, next.Contexts)
 	if cmd == "doctor" {
 		if !same {
-			return fmt.Errorf("installed %s differs from this bundle. Run install to update", prev.Version)
+			return fmt.Errorf("installed %s differs from this bundle or the current context settings. Run install to update", prev.Version)
 		}
 		fmt.Fprintf(out, "OK: %d managed files verified.\n", len(files))
 		var commands []string

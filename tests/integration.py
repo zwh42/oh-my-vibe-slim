@@ -119,10 +119,10 @@ def run(tmp, url):
     project.mkdir()
 
     def manage(action, *flags):
-        subprocess.run([str(BINARY), action, "--project", str(project), *flags], check=True)
+        subprocess.run(
+            [str(BINARY), action, "--project", str(project), *flags], env=env, check=True
+        )
 
-    manage("install", "--model", "oracle=review")
-    manage("doctor")
     (vh / "trusted_folders.toml").write_text("trusted = " + json.dumps([str(project.resolve())]))
     (vh / "config.toml").write_text(f'''active_model = "mock"
 enable_update_checks = false
@@ -138,10 +138,12 @@ backend = "generic"
 name = "mock"
 provider = "offline"
 alias = "mock"
+max_context_length = 256000
 [[models]]
 name = "mock-reviewer"
 provider = "offline"
 alias = "review"
+max_context_length = 128000
 ''')
     env = dict(
         PATH=os.environ["PATH"],
@@ -156,10 +158,14 @@ alias = "review"
         VIBE_TOKEN_STORE="file",
     )
 
+    manage("install", "--model", "omv=mock", "--model", "oracle=review")
+    manage("doctor")
+
     def invoke(prompt):
+        export = ["--output-dir", str(tmp / "export")] if prompt == "Parent test" else []
         start = len(requests)
         proc = subprocess.run(
-            ["vibe", "--agent", "omv", "-p", prompt],
+            ["vibe", "--agent", "omv", *export, "-p", prompt],
             env=env,
             cwd=project,
             stdin=subprocess.DEVNULL,
@@ -191,6 +197,29 @@ alias = "review"
         and "Keep this review read-only" in outputs[1]
         and "independently testable phases" in outputs[2],
         "all three skill bodies loaded",
+    )
+    models = json.loads((tmp / "export/export.json").read_text())["config"]["models"]
+    for alias, window, threshold in [("mock", 256000, 160000), ("review", 128000, 80000)]:
+        m = models[alias]
+        check(
+            m["max_context_length"] == window
+            and m["auto_compact_threshold"] == threshold
+            and m["provider"] == "offline",
+            f"{alias} keeps its provider and window, compacts at {threshold}",
+        )
+    check(
+        all(
+            "OMV budget (256K tier)" in str(m) and "omv:oracle use 1024/512" in str(m)
+            for m in [parent[0][0], *outputs[:3]]
+        ),
+        "256K parent and core skills use the smaller Oracle handoff",
+    )
+    check(
+        "OMV budget (128K tier)" in str(reviewer[0][1][0])
+        and "within 512 tokens" in str(reviewer[0][1][0])
+        and "OMV budget (256K tier)" in str(writer[0][1][0])
+        and "within 1024 tokens" in str(writer[0][1][0]),
+        "specialists receive separate return budgets",
     )
     info = json.loads(outputs[3])
     check(

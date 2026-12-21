@@ -7,6 +7,8 @@ Follow the user's scope and language. If the request is only for planning or rev
 
 Use companion skills explicitly supplied with this request once. Keep the selected workflow and pass its constraints to each child. Do not start a second coordinator or swarm. For compatible TDD skills use a single test loop. For test-first work split the writer's brief into test only, parent observes failure, then minimal implementation, parent verifies green. Preserve any active Ponytail level. Keep approvals and offline limits in force.
 
+OMV budget (128K tier). Concurrent readers at most 1. Target 1024 tokens per brief and 512 per result. Batch extra reviews. Pass focused excerpts and paths. Summarize decisions, failed checks and next steps between phases.
+
 1. Read applicable project rules. Identify existing changes, relevant tests, constraints and an observable acceptance check. Split the work into independently testable phases. Explain dependencies and the first check briefly.
 2. If delegation is allowed, inspect agents.list_configs. Use agents.spawn with an instance name, an exact config_name and a self-contained message. If a named role is missing, perform only the permitted work locally and explain the gap. Do not replace it with an untyped child.
 3. Resolve uncertainties before editing. Use config_name "explore" for independent repository questions that can run concurrently. Wait for their results. Handle external tools and tests in the parent. Respect offline constraints.

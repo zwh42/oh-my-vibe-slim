@@ -14,6 +14,7 @@ import (
 )
 
 type installation struct {
+	Contexts   windows           `json:"contexts,omitempty"`
 	Packs      []string          `json:"packs,omitempty"`
 	Format     int               `json:"format"`
 	Version    string            `json:"version"`
@@ -102,6 +103,11 @@ func inspect(base string) (*installation, error) {
 	if json.Unmarshal(data, &prev) != nil || prev.Format != 1 || prev.Version == "" ||
 		prev.Files[plugin+"/plugin.json"] == "" || (prev.Files[primary] != "") == prev.PluginOnly {
 		return nil, fmt.Errorf("invalid receipt: %s", path)
+	}
+	for role, n := range prev.Contexts {
+		if roleFiles[role] == "" || n < 16000 || n > 100000000 {
+			return nil, errors.New("invalid receipt context")
+		}
 	}
 	for role, value := range prev.Models {
 		if (role == "omv" && prev.PluginOnly) || value == "" || (aliases{}).Set(role+"="+value) != nil {

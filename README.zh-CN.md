@@ -12,12 +12,12 @@ OMV 为 **Mistral Vibe CLI 3.2.7** 提供三个工作流。可以单独使用命
 
 ## 离线安装
 
-从 Releases 下载 `oh-my-vibe-slim-1.1.0-offline.zip` 及配套的 `.sha256` 文件，传到目标机。GitHub 自动生成的源码压缩包不含安装器。macOS 可在解压前运行以下命令。Linux 可使用 `sha256sum -c`，Windows 可用 `Get-FileHash` 对照校验值。
+从 Releases 下载 `oh-my-vibe-slim-1.2.0-offline.zip` 及配套的 `.sha256` 文件，传到目标机。GitHub 自动生成的源码压缩包不含安装器。macOS 可在解压前运行以下命令。Linux 可使用 `sha256sum -c`，Windows 可用 `Get-FileHash` 对照校验值。
 
 ```sh
-shasum -a 256 -c oh-my-vibe-slim-1.1.0-offline.zip.sha256
-unzip oh-my-vibe-slim-1.1.0-offline.zip
-cd oh-my-vibe-slim-1.1.0-offline
+shasum -a 256 -c oh-my-vibe-slim-1.2.0-offline.zip.sha256
+unzip oh-my-vibe-slim-1.2.0-offline.zip
+cd oh-my-vibe-slim-1.2.0-offline
 ```
 
 | 系统 | Apple 芯片或 ARM64 | Intel 或 AMD x64 |
@@ -77,6 +77,38 @@ Windows PowerShell 示例为 `./bin/omv-windows-amd64.exe install --project C:\w
 
 将 `payload/plugins/omv/` 整个目录复制到项目的 `.vibe/plugins/omv/`。需要主代理时，再将 `payload/agents/omv.toml` 复制到 `.vibe/agents/omv.toml`。先创建缺失的父目录，遇到重名文件时停止。使用可选包时，还需将相应 `extras/<包名>/` 下的 `skills` 和 `licenses` 合并到 `.vibe/plugins/omv/` 中，保留已有文件。手动安装没有安装记录，后续更新和卸载也需手动完成，卸载时只移除这两份副本。
 
+## 上下文窗口
+
+安装时按主代理、Fixer 和 Oracle 各自的模型计算预算。通常直接运行 `install` 即可。只有 256K 窗口或希望主动节省上下文时，可在目标项目根目录执行以下命令。首次试用可以给第一行加上 `--dry-run`。
+
+```sh
+"$OMV" install --context 256k
+"$OMV" doctor
+vibe --agent omv
+```
+
+主模型有 1M 窗口、审查模型只有 128K 时，可以这样配置。请换成自己的模型别名。
+
+```sh
+"$OMV" install --model omv=lead --model oracle=review --context 1m --context oracle=128k
+```
+
+| 可用窗口（token） | 同时只读调查数上限 | 每份任务简报目标 | 每份返回摘要目标 |
+| --- | ---: | ---: | ---: |
+| 小于 128K | 1 | 512 | 320 |
+| 128K 至不足 256K | 1 | 1,024 | 512 |
+| 256K 至不足 512K | 2 | 2,048 | 1,024 |
+| 512K 至不足 1M | 3 | 4,096 | 1,536 |
+| 1M 及以上 | 4 | 6,144 | 2,048 |
+
+**如何使用预算**　主代理和三个核心技能提示模型分批调查、按需交接片段和路径、分阶段保留决策与失败证据。每次交接取双方较小的预算。并行数和长度由提示词引导，没有强制截断输出。各档都保持单写入者，可选技能包仍按需启用。手动复制文件时使用 128K 档。
+
+**配置优先级**　`--context 256k` 等价于 `--context omv=256000`，也支持 `262144` 等精确值。K 和 M 为十进制，可手动指定 16K 至 100M。手动值受已知模型上限约束，不会扩大模型窗口。使用相同模型的子代理默认继承主代理预算。切换某个角色的模型别名会清除该角色上次的手动值。其余手动值在升级时保留。运行 `install --context oracle=auto` 重置单个角色，或 `install --context auto` 全部重置。
+
+**自动识别**　安装器按顺序读取 Vibe 用户目录的 `config.d/*.toml`、`config.toml`，项目安装还读取目标的 `.vibe/config.toml`。根据 `--model`、`VIBE_ACTIVE_MODEL` 或 `active_model` 匹配模型的 `max_context_length`。缺失时可识别部分固定版本的 Mistral 模型，例如 `mistral-large-4-0`。其他未知窗口采用 128K 档。不会联网查询模型目录。运行时选模、组织策略、会话剩余空间和远程端点的真实上限可能不同。更换模型或窗口后，重新运行 `install` 并开启新会话。可先用 `doctor` 查看预算和是否需要更新。
+
+**自动压缩**　在 `omv` 主代理中，对本地明确配置了名称、非 mistral 提供商和窗口（至少 16K）的自定义模型，安装器可以按别名写入 [Vibe 自动压缩阈值](https://docs.mistral.ai/vibe/code/cli/configuration-reference)。默认取预算窗口的 62.5%，最高 400,000，遵守 Vibe 下限。同一别名取较小阈值。256,000 和 262,144 分别对应 160,000 和 163,840。项目安装只写入项目已定义或 `--model` 明确指定的别名。已有全局或单模型阈值、内置模型、未知窗口及 `--plugin-only` 模式下，相应压缩设置由 Vibe 管理，显示为 `compact Vibe`。安装器不改写原配置。
+
 ## 模型与维护
 
 默认继承会话模型。下例在项目根目录执行，请将别名换成已在 Vibe 中配置的模型。主代理对应 `omv`，实现代理对应 `fixer`，审查代理对应 `oracle`。别名留空时恢复继承，Vibe 在会话启动时校验模型是否可用。
@@ -97,4 +129,4 @@ Windows PowerShell 示例为 `./bin/omv-windows-amd64.exe install --project C:\w
 
 内置 `explore` 查找仓库证据，`omv:fixer` 可读写和编辑文件，`omv:oracle` 只允许读取文件。主会话负责测试、外部工具和最终验收。单写入者、指定文件范围和只读工作流由提示词引导，关键限制应通过 Vibe 权限和 CI 落实。
 
-项目参考 [oh-my-opencode-slim](https://github.com/alvinunreal/oh-my-opencode-slim) 的工作方式，使用 Vibe 原生[插件](https://docs.mistral.ai/vibe/code/cli/plugins)、[代理](https://docs.mistral.ai/vibe/code/cli/agents)和[技能](https://docs.mistral.ai/vibe/code/cli/skills)。插件接口仍在实验阶段，首版只针对 Vibe CLI 3.2.7。开发及测试命令见 [英文说明](README.md#development)。集成测试使用本地模拟模型，验证接口和调度，不衡量真实模型的分工质量或成本。
+项目参考 [oh-my-opencode-slim](https://github.com/alvinunreal/oh-my-opencode-slim) 的工作方式，使用 Vibe 原生[插件](https://docs.mistral.ai/vibe/code/cli/plugins)、[代理](https://docs.mistral.ai/vibe/code/cli/agents)和[技能](https://docs.mistral.ai/vibe/code/cli/skills)。插件接口仍在实验阶段，本版只针对 Vibe CLI 3.2.7。开发及测试命令见 [英文说明](README.md#development)。集成测试使用本地模拟模型，验证接口和调度，不衡量真实模型的分工质量或成本。

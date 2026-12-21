@@ -1,4 +1,4 @@
-"""Build the offline distribution. Developer tools: Go and Python, standard libraries only."""
+"""Build the offline distribution. Developer tools: Go with vendored TOML and the Python standard library."""
 
 import hashlib
 import json
@@ -64,6 +64,7 @@ def add(z, path, data):
 with tempfile.TemporaryDirectory(dir=dist) as scratch:
     folder = Path(scratch)
     files = dict(builds(folder))
+    files["TOML-LICENSE.txt"] = (root / "vendor/github.com/BurntSushi/toml/COPYING").read_bytes()
     for doc in ("README.md", "README.zh-CN.md", "GO-LICENSE.txt", "CHANGELOG.md"):
         files[doc] = (root / doc).read_bytes()
     for folder_name, expected in [("payload", 7), ("extras", 15)]:

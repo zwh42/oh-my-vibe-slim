@@ -95,6 +95,15 @@ def run(archive):
         )
         for f in root.rglob("*.toml"):
             tomllib.loads(f.read_text(encoding="utf-8"))
+        omv("install", "--context", "1m", "--context", "oracle=256K")
+        omv("doctor")
+        primary = root / "agents/omv.toml"
+        verify(
+            "1M+ tier" in primary.read_text() and "omv:oracle use 2048/1024" in primary.read_text(),
+            "per-role context overrides work offline",
+        )
+        omv("install", "--context", "auto")
+        verify(primary.read_bytes() == payload["agents/omv.toml"], "restore automatic budgets")
         omv("install", "--model", "oracle=local/review")
         oracle = root / "plugins/omv/ai.mistral.vibe/agents/oracle.toml"
         verify(

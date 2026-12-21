@@ -1,0 +1,220 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"maps"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+type windows map[string]int
+
+func (w windows) set(input string) error {
+	role, value, ok := strings.Cut(strings.ToLower(input), "=")
+	if !ok {
+		if role == "auto" {
+			for r := range roleFiles {
+				w[r] = 0
+			}
+			return nil
+		}
+		role, value = "omv", role
+	}
+	if roleFiles[role] == "" {
+		return errors.New("unknown context role")
+	}
+	if value == "auto" {
+		w[role] = 0
+		return nil
+	}
+	scale := 1
+	if strings.HasSuffix(value, "k") {
+		scale = 1000
+	} else if strings.HasSuffix(value, "m") {
+		scale = 1000000
+	}
+	if scale != 1 {
+		value = value[:len(value)-1]
+	}
+	n, err := strconv.ParseUint(value, 10, 32)
+	if err != nil || n*uint64(scale) < 16000 || n*uint64(scale) > 100000000 {
+		return errors.New("expected [ROLE=]auto or a window from 16k to 100m, e.g. 256k")
+	}
+	w[role] = int(n) * scale
+	return nil
+}
+
+type budget struct {
+	tier                  string
+	readers, brief, reply int
+}
+
+func profile(n int) budget {
+	switch {
+	case n >= 1000000:
+		return budget{"1M+", 4, 6144, 2048}
+	case n >= 512000:
+		return budget{"512K", 3, 4096, 1536}
+	case n >= 256000:
+		return budget{"256K", 2, 2048, 1024}
+	case n >= 128000:
+		return budget{"128K", 1, 1024, 512}
+	default:
+		return budget{"<128K", 1, 512, 320}
+	}
+}
+
+type roleBudget struct {
+	alias, source string
+	window        int
+	budget
+}
+
+// Only versioned Mistral IDs with known windows in the targeted CLI.
+// Dynamic defaults, remote catalogs and custom endpoints require local facts.
+func knownWindow(alias string, m modelSettings) int {
+	if m.provider != "" && m.provider != "mistral" {
+		return 0
+	}
+	if m.name != "" {
+		alias = m.name
+	}
+	switch alias {
+	case "mistral-large-4-0", "mistral-large-4":
+		return 1048576
+	case "mistral-medium-3-5", "mistral-medium-3.5", "mistral-medium-2604", "mistral-large-2512":
+		return 262144
+	}
+	return 0
+}
+
+func resolve(c vibeSettings, models aliases, manual windows) map[string]roleBudget {
+	resolved := map[string]roleBudget{}
+	for _, r := range []string{"omv", "fixer", "oracle"} {
+		parent := resolved["omv"]
+		alias := models[r]
+		if alias == "" {
+			alias = c.active
+			if r != "omv" {
+				alias = parent.alias
+			}
+		}
+		n, source := c.models[alias].window, "config"
+		if n == 0 {
+			n, source = knownWindow(alias, c.models[alias]), "Vibe "+target
+		}
+		if manual[r] > 0 {
+			if n > 0 && n < manual[r] {
+				source = "capped by config"
+			} else {
+				n, source = manual[r], "manual"
+			}
+		} else if r != "omv" && alias == parent.alias {
+			n, source = parent.window, "inherited"
+		}
+		if n == 0 {
+			n, source = 128000, "unknown, fallback"
+		}
+		// A larger worker cannot increase the parent's transfer budget.
+		b := profile(n)
+		if r != "omv" {
+			b.brief = min(b.brief, parent.brief)
+			b.reply = min(b.reply, parent.reply)
+		}
+		resolved[r] = roleBudget{alias, source, n, b}
+	}
+	return resolved
+}
+
+// Vibe merges these rows by alias. A global threshold would also be applied
+// to unrelated models and could exceed a smaller specialist's entire window.
+func thresholds(c vibeSettings, roles map[string]roleBudget, models aliases, user, only bool) map[string]int {
+	values := map[string]int{}
+	if only || c.hasThreshold {
+		return values
+	}
+	explicit := slices.Collect(maps.Values(models))
+	for _, b := range roles {
+		m := c.models[b.alias]
+		if m.hasThreshold || m.window < 16000 || m.name == "" || m.provider == "" || m.provider == "mistral" {
+			continue
+		}
+		// Never publish a private, implicitly selected home alias in a project.
+		if !user && !slices.Contains(explicit, b.alias) && !c.projectAliases[b.alias] {
+			continue
+		}
+		// Vibe validates the lower bound against the actual model even
+		// if the user requested a much smaller working budget.
+		floor := max(10000, min(50000, m.window/2))
+		n := max(floor, min(640000, b.window)*5/8)
+		if v := values[b.alias]; v == 0 || n < v {
+			values[b.alias] = n
+		}
+	}
+	return values
+}
+
+func budgetLine(role string, roles map[string]roleBudget) string {
+	b := roles[role]
+	if role != "omv" {
+		return fmt.Sprintf("OMV budget (%s tier). Read focused excerpts. Aim for a report within %d tokens. Retain blockers, evidence and required fields.", b.tier, b.reply)
+	}
+	line := fmt.Sprintf("OMV budget (%s tier). Concurrent readers at most %d. Target %d tokens per brief and %d per result.", b.tier, b.readers, b.brief, b.reply)
+	for _, r := range []string{"fixer", "oracle"} {
+		child := roles[r]
+		if child.brief < b.brief || child.reply < b.reply {
+			line += fmt.Sprintf(" For omv:%s use %d/%d tokens respectively.", r, child.brief, child.reply)
+		}
+	}
+	return line + " Batch extra reviews. Pass focused excerpts and paths. Summarize decisions, failed checks and next steps between phases."
+}
+
+func configure(files map[string][]byte, base string, user, only bool, models aliases, manual windows, out io.Writer) error {
+	c, err := loadSettings(base, user)
+	if err != nil {
+		fmt.Fprintln(out, "Warning: could not read local Vibe settings. Using manual or fallback budgets and Vibe compaction.")
+		c = vibeSettings{}
+	}
+	roles := resolve(c, models, manual)
+	native := thresholds(c, roles, models, user, only)
+	for _, r := range []string{"omv", "fixer", "oracle"} {
+		b := roles[r]
+		compact := "Vibe"
+		if n := native[b.alias]; n != 0 {
+			compact = strconv.Itoa(n)
+		}
+		fmt.Fprintf(out, "Context %s = %d (%s), tier %s, brief/result %d/%d, compact %s", r, b.window, b.source, b.tier, b.brief, b.reply, compact)
+		if r == "omv" {
+			fmt.Fprintf(out, ", readers %d", b.readers)
+		}
+		fmt.Fprintln(out)
+	}
+	fallback := resolve(vibeSettings{}, nil, nil)
+	for path, data := range files {
+		if path == plugin+"/plugin.json" {
+			continue
+		}
+		role := "omv"
+		if path == roleFiles["fixer"] {
+			role = "fixer"
+		}
+		if path == roleFiles["oracle"] {
+			role = "oracle"
+		}
+		before := []byte(budgetLine(role, fallback))
+		if bytes.Count(data, before) != 1 {
+			return fmt.Errorf("missing budget in %s", path)
+		}
+		files[path] = bytes.Replace(data, before, []byte(budgetLine(role, roles)), 1)
+	}
+	for _, alias := range slices.Sorted(maps.Keys(native)) {
+		q, _ := json.Marshal(alias)
+		files[primary] = fmt.Appendf(files[primary], "\n[[models]]\nalias = %s\nauto_compact_threshold = %d\n", q, native[alias])
+	}
+	return nil
+}

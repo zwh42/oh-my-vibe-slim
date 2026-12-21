@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.0 · 2026-12-21
+
+- Detect model windows from local Vibe settings. Use `install --context 256k` or set separate budgets for the coordinator, Fixer and Oracle.
+- Scale read-only concurrency and handoffs across five tiers. Show effective budgets and the source in `doctor` and `install --dry-run`.
+- Scope native compaction to eligible custom model aliases and preserve configured thresholds. Verify 256K and 128K models in the same real Vibe CLI session using a scripted local provider.
+- Bundle the TOML parser and its license for offline builds and installation. Existing pack and model selections survive upgrades.
+
 ## 1.1.0 · 2026-12-21
 
 - Combine OMV workflows with existing Vibe skills while retaining explicit invocation and the selected method.

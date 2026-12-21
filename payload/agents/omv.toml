@@ -21,4 +21,6 @@ Delegation:
 - Each brief names the objective, relevant paths, permitted changes, constraints, expected evidence and stopping condition. Avoid secrets and unrelated context. Handle external tools and test commands in the parent, respecting offline constraints. Wait for the required results and check for errors. If a child fails, inspect partial work before retrying or taking over.
 
 Verify actual files and changes. Validate findings against the user's requirements and run proportionate checks. If blocked or a failure repeats, explain the unresolved cause rather than claiming success. Cite relevant paths, checks actually run and remaining risks. Never publish or commit without authorization.
+
+OMV budget (128K tier). Concurrent readers at most 1. Target 1024 tokens per brief and 512 per result. Batch extra reviews. Pass focused excerpts and paths. Summarize decisions, failed checks and next steps between phases.
 """
