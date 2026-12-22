@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.9.1 · 2026-12-22
+
+- Publish `oh-my-vibe-slim` automatically to public npmjs.org via tokenless GitHub Actions OIDC Trusted Publishing with `--provenance`, alongside GitHub Releases and GitHub Packages.
+- Document tag-driven release triggers and multi-channel publishing conditions in `AGENTS.md`.
+
 ## 1.9.0 · 2026-12-22
 
 - Slim and restructure all nine core agent and skill prompts (~21% smaller overall) with explicit tool-output hygiene, local-first single-model guidance, fixed per-ID verification tables and read-only `grep` for `omv:fixer` and `omv:oracle`.

@@ -131,19 +131,19 @@ jobs:
           sha256sum -c -- *.sha256
           (cd npm && sha256sum -c -- *.sha256)
           cat > notes.md <<'NOTES'
-          ![Oh My Vibe Slim](https://raw.githubusercontent.com/zwh42/oh-my-vibe-slim/v1.9.0/docs/brand/oh-my-vibe-slim.webp)
+          ![Oh My Vibe Slim](https://raw.githubusercontent.com/zwh42/oh-my-vibe-slim/v1.9.1/docs/brand/oh-my-vibe-slim.webp)
 
-          **1.9.0** slims and restructures all nine core prompts (~21% smaller) for mid-size and local models with ~200K contexts, adds a stateless `post_tool` guardrail (`omv:tool-guard`), extracts context windows from Vibe `config.toml` (prompting the user once when unset), upgrades `omv clip` with `--bytes` and `--head-tail`, adds `omv diff-summary`, and ships statically linked Linux `.tar.gz` offline bundles. Run the new installer with `install` and `doctor` on the original target, then start a fresh session.
+          **1.9.1** enables automated tokenless npm OIDC Trusted Publishing (`--provenance`) for `oh-my-vibe-slim` on npmjs.org alongside GitHub Releases and GitHub Packages, building on all 1.9.0 prompt, context-window, `post_tool` guardrail and Linux offline `.tar.gz` improvements. Run the new installer with `install` and `doctor` on the original target, then start a fresh session.
 
-          **更新说明** — **1.9.0** 将全部 9 份核心提示词精简重构约 21%（面向 ~200K 上下文与本地中小模型），新增无状态 `post_tool` 客观异常护栏（`omv:tool-guard`），优先从 Vibe `config.toml` 提取上下文窗口并在缺失时主动询问用户，升级 `omv clip --head-tail` 与新增 `omv diff-summary`，并新增静态链接的 Linux `.tar.gz` 离线安装包。请对原目标运行新版安装器的 `install` 和 `doctor`，然后开启新会话。
+          **更新说明** — **1.9.1** 正式打通无 token 的 GitHub Actions OIDC Trusted Publishing（`--provenance`）自动发布 `oh-my-vibe-slim` 到 npmjs.org，并在 `AGENTS.md` 固化发布触发条件；完整包含 1.9.0 的提示词瘦身、Vibe 配置窗口提取与缺失询问、`post_tool` 护栏、以及静态 Linux `.tar.gz` 离线安装包。请对原目标运行新版安装器的 `install` 和 `doctor`，然后开启新会话。
 
-          **Linux offline bundles** — download `oh-my-vibe-slim-1.9.0-linux-offline.tar.gz` (or `-with-packs`) with its `.sha256` for minimal or older-glibc Linux hosts that have `tar` and `gzip` without `unzip`. Both `omv-linux-amd64` (baseline x86-64) and `omv-linux-arm64` are statically linked (`CGO_ENABLED=0`, zero glibc dependency) and can also be downloaded directly as standalone binaries. Both architectures pass native Linux static-linking, network-isolated offline, and real Vibe CLI integration tests.
+          **Linux offline bundles** — download `oh-my-vibe-slim-1.9.1-linux-offline.tar.gz` (or `-with-packs`) with its `.sha256` for minimal or older-glibc Linux hosts that have `tar` and `gzip` without `unzip`. Both `omv-linux-amd64` (baseline x86-64) and `omv-linux-arm64` are statically linked (`CGO_ENABLED=0`, zero glibc dependency) and can also be downloaded directly as standalone binaries. Both architectures pass native Linux static-linking, network-isolated offline, and real Vibe CLI integration tests.
 
-          **Linux 离线包** — 可直接下载 `oh-my-vibe-slim-1.9.0-linux-offline.tar.gz`（或扩展版）及校验文件，仅需 `tar` 和 `gzip`（无需 `unzip`），内含静态链接的基线 x86-64 与 ARM64 二进制（零 glibc 依赖，兼容传统企业 Linux 环境）与 `install.sh`；也可单独下载 `omv-linux-amd64` 或 `omv-linux-arm64`。
+          **Linux 离线包** — 可直接下载 `oh-my-vibe-slim-1.9.1-linux-offline.tar.gz`（或扩展版）及校验文件，仅需 `tar` 和 `gzip`（无需 `unzip`），内含静态链接的基线 x86-64 与 ARM64 二进制（零 glibc 依赖，兼容传统企业 Linux 环境）与 `install.sh`；也可单独下载 `omv-linux-amd64` 或 `omv-linux-arm64`。
 
-          **npm / GitHub Packages** — the release also attaches `oh-my-vibe-slim-1.9.0.tgz` (self-contained with native static binaries, zero postinstall downloads) and publishes `@zwh42/oh-my-vibe-slim` to GitHub Packages. Run `npx @zwh42/oh-my-vibe-slim install --project "$PROJECT"` or install offline from the tarball.
+          **npm / GitHub Packages** — run `npx oh-my-vibe-slim install --project "$PROJECT"` (npmjs.org) or `npx @zwh42/oh-my-vibe-slim install --project "$PROJECT"` (GitHub Packages), or install offline from the attached `oh-my-vibe-slim-1.9.1.tgz` (self-contained with native static binaries, zero postinstall downloads).
 
-          **Other platforms & review** — download `oh-my-vibe-slim-1.9.0-offline.zip` (or `-with-packs-offline.zip`) and verify its `.sha256`. Minimum supported version: Mistral Vibe CLI 3.2.7. [Upstream review](https://github.com/zwh42/oh-my-vibe-slim/blob/v1.9.0/docs/research/vibe-review-1.9.0.md).
+          **Other platforms & review** — download `oh-my-vibe-slim-1.9.1-offline.zip` (or `-with-packs-offline.zip`) and verify its `.sha256`. Minimum supported version: Mistral Vibe CLI 3.2.7. [Upstream review](https://github.com/zwh42/oh-my-vibe-slim/blob/v1.9.1/docs/research/vibe-review-1.9.1.md).
           NOTES
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "Oh My Vibe Slim $GITHUB_REF_NAME" --notes-file notes.md \
@@ -159,6 +159,7 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           rm -f ~/.npmrc
+          npm --version
           if [ -n "$NODE_AUTH_TOKEN" ]; then
             printf '%s\n' "//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}" > ~/.npmrc
             npm publish dist/npm/*.tgz --access public --provenance --registry=https://registry.npmjs.org

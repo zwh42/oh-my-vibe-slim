@@ -78,7 +78,7 @@ Agent 可以通过 `install --project "/项目绝对路径" --dry-run --json` �
 | `x86_64` | [omv-linux-amd64](https://github.com/zwh42/oh-my-vibe-slim/releases/latest/download/omv-linux-amd64) | [SHA-256](https://github.com/zwh42/oh-my-vibe-slim/releases/latest/download/omv-linux-amd64.sha256) |
 | `aarch64` 或 `arm64` | [omv-linux-arm64](https://github.com/zwh42/oh-my-vibe-slim/releases/latest/download/omv-linux-arm64) | [SHA-256](https://github.com/zwh42/oh-my-vibe-slim/releases/latest/download/omv-linux-arm64.sha256) |
 
-在两个文件所在目录运行以下命令，先把 `PROJECT` 改为已有项目路径。安装后请保留程序，便于检查、升级和卸载。Linux 离线环境如仅有 `tar` 与 `gzip`（无需 `unzip`、静态链接无 glibc 依赖、支持标准 x86-64 与 ARM64），也可直接下载 `oh-my-vibe-slim-1.9.0-linux-offline.tar.gz`（或扩展版 `oh-my-vibe-slim-1.9.0-linux-with-packs-offline.tar.gz`）及对应 `.sha256`，解压后运行 `./install.sh install --project "$PROJECT"`。
+在两个文件所在目录运行以下命令，先把 `PROJECT` 改为已有项目路径。安装后请保留程序，便于检查、升级和卸载。Linux 离线环境如仅有 `tar` 与 `gzip`（无需 `unzip`、静态链接无 glibc 依赖、支持标准 x86-64 与 ARM64），也可直接下载 `oh-my-vibe-slim-1.9.1-linux-offline.tar.gz`（或扩展版 `oh-my-vibe-slim-1.9.1-linux-with-packs-offline.tar.gz`）及对应 `.sha256`，解压后运行 `./install.sh install --project "$PROJECT"`。
 
 ```sh
 PROJECT="$HOME/Projects/my-app"
@@ -109,12 +109,12 @@ PROJECT="$HOME/Projects/my-app"
 
 如果旧版本启用过 OMV 适配包，使用核心版执行 `install --with none` 可移除 OMV 管理的适配副本，保留模型、上下文配置和自行安装的外部技能。省略此参数时核心版会在改动前停止。如需保留适配包，请用下方的扩展版升级。
 
-请下载 `oh-my-vibe-slim-1.9.0-offline.zip` 及配套的 `.sha256` 文件，传到目标机。GitHub 自动生成的源码压缩包不含安装器。macOS 可在解压前运行以下命令。Linux 可使用 `sha256sum -c`（或改用 `oh-my-vibe-slim-1.9.0-linux-offline.tar.gz` 配合 `tar -xzf`），Windows 可用 `Get-FileHash` 对照校验值。也可通过 npm 渠道运行内置二进制（安装阶段不联网下载）：`npx @zwh42/oh-my-vibe-slim install --project "$PROJECT"`（GitHub Packages）或 `npx oh-my-vibe-slim install --project "$PROJECT"`（npm 公共仓库）。
+请下载 `oh-my-vibe-slim-1.9.1-offline.zip` 及配套的 `.sha256` 文件，传到目标机。GitHub 自动生成的源码压缩包不含安装器。macOS 可在解压前运行以下命令。Linux 可使用 `sha256sum -c`（或改用 `oh-my-vibe-slim-1.9.1-linux-offline.tar.gz` 配合 `tar -xzf`），Windows 可用 `Get-FileHash` 对照校验值。也可通过 npm 渠道运行内置二进制（安装阶段不联网下载）：`npx oh-my-vibe-slim install --project "$PROJECT"`（npmjs.org）或 `npx @zwh42/oh-my-vibe-slim install --project "$PROJECT"`（GitHub Packages）。
 
 ```sh
-shasum -a 256 -c oh-my-vibe-slim-1.9.0-offline.zip.sha256
-unzip oh-my-vibe-slim-1.9.0-offline.zip
-cd oh-my-vibe-slim-1.9.0-offline
+shasum -a 256 -c oh-my-vibe-slim-1.9.1-offline.zip.sha256
+unzip oh-my-vibe-slim-1.9.1-offline.zip
+cd oh-my-vibe-slim-1.9.1-offline
 ```
 
 | 系统 | Apple 芯片或 ARM64 | Intel 或 AMD x64 |
@@ -154,7 +154,7 @@ Windows PowerShell 示例为 `./bin/omv-windows-amd64.exe install --project C:\w
 
 外部技能由用户自行安装。部分入口还会引用其他技能、文件或专用工具，例如 `grill-me` 需要 `grilling`。缺少必需条件时应说明并暂停相应步骤。核心版和下方的精选扩展包都不包含完整的第三方工具链。
 
-**仅当需要下表中的九个额外命令时**，下载扩展版 `oh-my-vibe-slim-1.9.0-with-packs-offline.zip`（Linux 可选 `oh-my-vibe-slim-1.9.0-linux-with-packs-offline.tar.gz`）及校验文件。将 `OMV` 指向扩展版压缩包中的安装器。运行 `"$OMV" version` 可查看版本类型。安装目标与上次相同。
+**仅当需要下表中的九个额外命令时**，下载扩展版 `oh-my-vibe-slim-1.9.1-with-packs-offline.zip`（Linux 可选 `oh-my-vibe-slim-1.9.1-linux-with-packs-offline.tar.gz`）及校验文件。将 `OMV` 指向扩展版压缩包中的安装器。运行 `"$OMV" version` 可查看版本类型。安装目标与上次相同。
 
 ```sh
 "$OMV" install --project "$PROJECT" --with all

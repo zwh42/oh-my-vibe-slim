@@ -44,3 +44,17 @@ Record the date, source links, exact revisions, findings, impact, mitigations, t
 Under `## Source`, include one line starting with `Vibe stable ` followed by Markdown links to the exact release (`.../releases/tag/vX.Y.Z`) and its commit (`.../tree/<full SHA>`). Run `python3 scripts/vibe_versions.py --tag v<OMV-version>` to check the review before tagging.
 
 Adapt OMV to the latest stable Vibe. Run the real CLI integration suite on both the minimum and latest stable versions (once if identical) for both offline editions on Linux amd64 and arm64. Include reversible disable and clean removal. If the stable version changes, refresh the review and rerun the checks. Do not tag or publish until compatibility failures and other release blockers are resolved. If evidence is inaccessible, report the gap and hold the release. This requirement applies to OMV maintainers, not to users installing a release.
+
+## Release triggers and distribution channels
+
+Pushes to `main` and pull requests run verification only and never publish releases or packages. Automated publishing in `.github/workflows/ci.yml` runs **only** when a Git tag matching `v*` (e.g. `v1.9.1`) is pushed and all of the following conditions hold:
+
+1. `payload/plugins/omv/plugin.json` has `"version": "<X.Y.Z>"` matching the pushed tag `v<X.Y.Z>`, and `CHANGELOG.md`, `README.md`, `README.zh-CN.md` and `.github/workflows/ci.yml` release notes are updated for that version.
+2. `docs/research/vibe-review-<X.Y.Z>.md` exists with all required headings and passes `python3 scripts/vibe_versions.py --tag v<X.Y.Z>`, confirming the reviewed Vibe stable release still matches GitHub and PyPI.
+3. Both `core` and `with-packs` builds pass `gofmt`, `go vet`, `go test -race`, native Linux `amd64` and `arm64` static ELF verification (`readelf -l`, no `INTERP`/`DYNAMIC`), `.tar.gz`/`.zip` offline sandbox tests and real Vibe CLI integration tests.
+
+Once all gates pass, the `release` job automatically publishes to all three channels:
+
+- **GitHub Release**: attaches the verified cross-platform `.zip` bundles, static Linux `.tar.gz` offline bundles (baseline x86-64 and ARM64, zero glibc dependency, no `unzip` required), standalone `omv-linux-amd64` / `omv-linux-arm64` binaries, self-contained npm tarball (`oh-my-vibe-slim-<X.Y.Z>.tgz`) and all `.sha256` checksums.
+- **GitHub Packages (npm)**: publishes `@zwh42/oh-my-vibe-slim` to `https://npm.pkg.github.com` using `GITHUB_TOKEN`.
+- **Public npm (`npmjs.org`)**: publishes `oh-my-vibe-slim` to `https://registry.npmjs.org` via **tokenless OIDC Trusted Publishing** (`id-token: write`, `--provenance`, Node 24 / npm 11, bound to `zwh42/oh-my-vibe-slim` and `ci.yml`). No `NPM_TOKEN` secret is required once Trusted Publishing is bound.
