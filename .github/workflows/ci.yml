@@ -20,6 +20,8 @@ jobs:
         run: python3 -m unittest discover -s tests -p 'test_*.py'
       - name: Resolve minimum and latest stable Vibe and verify release review
         id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           args=()
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then args=(--tag "$GITHUB_REF_NAME"); fi
@@ -110,6 +112,7 @@ jobs:
           merge-multiple: true
       - name: Confirm the reviewed stable release is still current
         env:
+          GH_TOKEN: ${{ github.token }}
           TESTED: ${{ needs.vibe.outputs.versions }}
         run: |
           current=$(python3 scripts/vibe_versions.py --tag "$GITHUB_REF_NAME")

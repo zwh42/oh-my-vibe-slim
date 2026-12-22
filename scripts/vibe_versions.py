@@ -2,17 +2,22 @@
 
 import argparse
 import json
+import os
 import re
 import subprocess
 from pathlib import Path
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 VIBE = "https://github.com/mistralai/mistral-vibe"
 
 
 def fetch(url):
-    with urlopen(url, timeout=30) as response:
+    headers = {"User-Agent": "oh-my-vibe-slim"}
+    token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
+    if token and url.startswith("https://api.github.com/"):
+        headers["Authorization"] = f"Bearer {token}"
+    with urlopen(Request(url, headers=headers), timeout=30) as response:
         return json.load(response)
 
 
