@@ -64,6 +64,8 @@ func profile(n int) budget {
 		return budget{"512K", 3, 4096, 1536}
 	case n >= 256000:
 		return budget{"256K", 2, 2048, 1024}
+	case n >= 200000:
+		return budget{"200K", 1, 1024, 512}
 	case n >= 128000:
 		return budget{"128K", 1, 1024, 512}
 	default:
@@ -180,7 +182,7 @@ func budgetLine(role string, roles map[string]roleBudget) string {
 	return line + " Work sequentially by default. Parallelize only independent reads. Pass paths and short excerpts. Keep decisions, failed checks and next steps."
 }
 
-func configure(files map[string][]byte, base string, user, only bool, models aliases, manual windows, mode string, out io.Writer, preview *installPlan) error {
+func configure(files map[string][]byte, base string, user, only bool, models aliases, manual windows, byteLimit int, mode string, out io.Writer, preview *installPlan) error {
 	c, err := loadSettings(base, user)
 	if preview != nil {
 		preview.SettingsError = err != nil
@@ -190,6 +192,9 @@ func configure(files map[string][]byte, base string, user, only bool, models ali
 		c = vibeSettings{}
 	}
 	roles := resolve(c, models, manual)
+	if byteLimit > 0 {
+		fmt.Fprintf(out, "Additional UTF-8 limit per excerpt, brief or result: %d bytes.\n", byteLimit)
+	}
 	native := thresholds(c, roles, models, user, only || mode == "auto")
 	if mode == "auto" {
 		fmt.Fprintln(out, "Mode auto. Preview only. Vibe supplies session data at each OMV turn.")
@@ -199,7 +204,11 @@ func configure(files map[string][]byte, base string, user, only bool, models ali
 	for _, r := range []string{"omv", "fixer", "oracle"} {
 		b := roles[r]
 		if preview != nil {
-			preview.Roles[r] = windowPreview{
+			readers := 0
+			if r == "omv" {
+				readers = b.readers
+			}
+			preview.Roles[r] = windowPreview{Readers: readers,
 				Tokens: b.window, Tier: b.tier, Source: b.source,
 				Unknown: b.source == fallbackSource, Brief: b.brief, Reply: b.reply,
 			}
@@ -215,6 +224,13 @@ func configure(files map[string][]byte, base string, user, only bool, models ali
 		fmt.Fprintln(out)
 	}
 	fallback := resolve(vibeSettings{}, nil, nil)
+	// Hook context can be omitted during compaction. Keep a smaller manual
+	// ceiling in the installed text even when the hook never reaches the model.
+	caps := windows{}
+	for r, limit := range manual {
+		caps[r] = min(limit, 128000)
+	}
+	safe := resolve(vibeSettings{}, models, caps)
 	for path, data := range files {
 		if path == plugin+"/plugin.json" {
 			continue
@@ -235,15 +251,15 @@ func configure(files map[string][]byte, base string, user, only bool, models ali
 		}
 		line := budgetLine(role, roles)
 		if mode == "auto" {
-			line = "Use the latest OMV turn budget when supplied. Otherwise use this fallback. " + string(before)
+			line = "Use only this turn's OMV budget. If absent, use this fallback. " + budgetLine(role, safe)
 			if path == plugin+"/skills/swarm/SKILL.md" {
 				line = "Also require a separate confirmation from the OMV context hook on this turn. Without it, do not start Swarm.\n\n" + line
 			}
 		}
-		files[path] = bytes.Replace(data, before, []byte(line), 1)
+		files[path] = bytes.Replace(data, before, []byte(line+textLimit(byteLimit)), 1)
 	}
 	if mode == "auto" {
-		p := policy{Models: models, Contexts: manual}
+		p := policy{TextBytes: byteLimit, Models: models, Contexts: manual}
 		if !user {
 			p.Project = base
 		}

@@ -21,6 +21,7 @@ type createdDirs struct {
 }
 
 type installation struct {
+	TextBytes  int               `json:"context_bytes,omitempty"`
 	Created    createdDirs       `json:"created_dirs"`
 	Disabled   bool              `json:"disabled,omitempty"`
 	Mode       string            `json:"mode,omitempty"`
@@ -132,7 +133,7 @@ func inspect(base string) (*installation, error) {
 		return nil, err
 	}
 	var prev installation
-	if json.Unmarshal(data, &prev) != nil || (prev.Format != 1 && prev.Format != 2) || (prev.Format == 2) != prev.Disabled || (prev.Mode != "" && prev.Mode != "auto" && prev.Mode != "static") || prev.Version == "" ||
+	if json.Unmarshal(data, &prev) != nil || (prev.Format != 1 && prev.Format != 2) || (prev.Format == 2) != prev.Disabled || (prev.Mode != "" && prev.Mode != "auto" && prev.Mode != "static") || prev.Version == "" || prev.TextBytes < 0 || prev.TextBytes > maxTextBytes ||
 		prev.Files[plugin+"/plugin.json"] == "" || (prev.Files[primary] != "") == prev.PluginOnly {
 		return nil, fmt.Errorf("invalid receipt: %s", path)
 	}

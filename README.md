@@ -187,17 +187,24 @@ Copy `payload/plugins/omv/` into the project's `.vibe/plugins/omv/`. Optionally 
 | Window in tokens | Max concurrent readers | Brief target | Result target |
 | --- | ---: | ---: | ---: |
 | Below 128K | 1 | 512 | 320 |
-| 128K to below 256K | 1 | 1,024 | 512 |
+| 128K to below 200K | 1 | 1,024 | 512 |
+| 200K to below 256K | 1 | 1,024 | 512 |
 | 256K to below 512K | 2 | 2,048 | 1,024 |
 | 512K to below 1M | 3 | 4,096 | 1,536 |
 | 1M or more | 4 | 6,144 | 2,048 |
 
 OMV reads the active model from the local session index and looks up its window from local configuration, cached model metadata or known Mistral IDs. Unknown windows use the 128K tier. When reported context usage reaches 50%, OMV steps down one tier and prompts the coordinator to summarize unfinished work. At 75% it uses the smallest tier. It can move back up when usage falls. Each handoff takes the smaller budget of the two roles. Start with one task at a time. The reader limit allows parallel work only for independent read-only questions. These budgets guide the model. Vibe controls compaction and enforces its own limits.
 
+For one model with a confirmed 200,000-token window, enter `200k` in setup or run `install --context 200k`. At 100,000 tokens used the brief and result targets fall to 512 and 320. At 150,000 skip optional work. A smaller known window takes priority.
+
+**Optional byte limit.** Add `--context-bytes 200KiB` or enter `200k bytes=200KiB` in setup. This gives each excerpt, brief and result a separate 204,800-byte UTF-8 target. There is no automatic byte-to-token conversion. Use `omv clip < log.txt` to enforce the installed limit on a specific stream. Truncation returns a nonzero exit code. OMV leaves user messages and Vibe's window intact.
+
+**Offline verification.** [Stamp selected files and assess evidence by ID](docs/evidence.md) with `omv stamp` and `omv evidence`. These optional commands work without installation. They can compare diagnostics and flag stale checks, repeated failures and unresolved actions.
+
 From the project root, use the following command once to upgrade an older installation and clear any manual limits. Model assignments are preserved. If you enabled packs, follow the upgrade instructions above.
 
 ```sh
-"$OMV" install --mode auto --context auto
+"$OMV" install --mode auto --context auto --context-bytes auto
 "$OMV" doctor
 vibe --agent omv
 ```

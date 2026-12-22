@@ -236,7 +236,20 @@ def run(archive):
                 f"offline adaptive hook tracks {tier} without reinstall",
             )
         cfg.unlink()
-        omv("install", "--mode", "static")
+        omv("install", "--context", "200k", "--context-bytes", "200KiB")
+        omv("disable")
+        omv("enable")
+        omv("doctor")
+        plan = json.loads(omv("install", *target, "--dry-run", "--json").stdout)
+        verify(
+            plan["roles"]["omv"]["window_tokens"] == 200000
+            and plan["roles"]["omv"]["max_readers"] == 1
+            and plan["context_bytes"] == 204800
+            and "204800 UTF-8 bytes" in adaptive()
+            and omv("clip", answers="中文🌍").stdout == "中文🌍",
+            "independent token and byte budgets survive disable and enable",
+        )
+        omv("install", "--context", "auto", "--context-bytes", "auto", "--mode", "static")
         verify(not runtime.exists(), "static mode removes runtime helper")
         verify(
             all((root / name).read_bytes() == b for name, b in payload.items()),

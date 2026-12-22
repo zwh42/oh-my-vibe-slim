@@ -2,6 +2,9 @@
 
 ## 1.8.0 · Candidate
 
+- Add a single-reader 200K tier, optional UTF-8 limits in setup and install, and an explicit `clip` command. Preserve tighter manual limits when hook instructions disappear.
+- Add offline `stamp` and `evidence` commands for per-item verdicts, retry decisions and diagnostic changes. Neither stores a session history.
+- Preserve approval stops across skills. Resume by ID, recheck uncertain effects and drop cancelled actions. Reuse an active goal and focus high-risk review on one counterexample.
 - Add the optional `vibe --agent omv-inspect` profile to full installs. Review files or supplied patches with restricted tools. Plugin-only installs keep the current primary agent.
 - Record execution and acceptance separately for each requirement. Stop an unchanged approach after two equivalent failures. Check uncertain effects before retrying. These decisions remain workflow guidance.
 - Keep Swarm exclusive to an explicit leading `/omv:swarm` for one request. Cover inline references, combined workflows and resumed sessions.

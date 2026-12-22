@@ -53,6 +53,9 @@ func version() string {
 const help = `Usage: omv install|doctor|disable|enable|uninstall [--project DIR | --user] [options]
        omv setup [--lang en|zh-CN] [--project DIR | --user] [--dry-run]
        omv guide [en|zh-CN]
+       omv clip [--project DIR | --user] < text
+       omv stamp FILE [FILE ...]
+       omv evidence < checks.json
        omv version|licenses
 
 Default: the current project's .vibe directory. --user selects VIBE_HOME
@@ -66,6 +69,7 @@ Install options:
   --mode auto|static    Adjust per turn (default) or freeze at install time.
   --context [ROLE=]N    Working window in tokens (e.g. 256k, oracle=128k, 1m).
                         auto clears all overrides. ROLE=auto clears one.
+  --context-bytes N     Extra UTF-8 cap per excerpt, brief or result (200KB, 200KiB, auto).
   --json                Machine-readable install preview. Requires --dry-run and an explicit target.
   --dry-run             Check for conflicts without writing (also disable, enable, uninstall).
 
@@ -130,6 +134,13 @@ func runCommand(args []string, out io.Writer, preview *installPlan) (result erro
 	}
 	cmd := args[0]
 	switch cmd {
+	case "stamp":
+		return stamp(args[1:], out)
+	case "evidence":
+		if len(args) != 1 {
+			return errors.New("usage: omv evidence < checks.json")
+		}
+		return evidence(os.Stdin, out)
 	case "guide":
 		return guide(args[1:], out)
 	case "setup":
@@ -143,7 +154,7 @@ func runCommand(args []string, out io.Writer, preview *installPlan) (result erro
 	case "version", "--version":
 		fmt.Fprintf(out, "omv %s %s (Mistral Vibe CLI >= %s)\n", version(), edition, minVibeVersion)
 		return nil
-	case "install", "uninstall", "doctor", "disable", "enable":
+	case "install", "uninstall", "doctor", "disable", "enable", "clip":
 	default:
 		return fmt.Errorf("unknown command %q. Run omv --help", cmd)
 	}
@@ -154,6 +165,7 @@ func runCommand(args []string, out io.Writer, preview *installPlan) (result erro
 	only, dry, asJSON := false, false, false
 	changes := aliases{}
 	contextChanges := windows{}
+	byteLimit := -1
 	mode := ""
 	var selected []string
 	var explicit bool
@@ -168,6 +180,13 @@ func runCommand(args []string, out io.Writer, preview *installPlan) (result erro
 			return nil
 		})
 		flags.Func("context", "context window", contextChanges.set)
+		flags.Func("context-bytes", "UTF-8 bytes per handoff", func(value string) error {
+			n, err := parseBytes(value)
+			if err == nil {
+				byteLimit = n
+			}
+			return err
+		})
 		flags.Var(changes, "model", "role=alias")
 		flags.Func("with", "optional skill packs", func(value string) error {
 			if explicit {
@@ -179,7 +198,7 @@ func runCommand(args []string, out io.Writer, preview *installPlan) (result erro
 			return err
 		})
 	}
-	if cmd != "doctor" {
+	if cmd != "doctor" && cmd != "clip" {
 		flags.BoolVar(&dry, "dry-run", false, "check only")
 	}
 	if err := flags.Parse(args[1:]); errors.Is(err, flag.ErrHelp) {
@@ -222,6 +241,19 @@ func runCommand(args []string, out io.Writer, preview *installPlan) (result erro
 	base, err := filepath.Abs(dir)
 	if err != nil {
 		return err
+	}
+	if cmd == "clip" {
+		if err := checkDirs(base); err != nil {
+			return err
+		}
+		state, err := inspect(base)
+		if err != nil {
+			return err
+		}
+		if state == nil || state.Disabled || state.TextBytes == 0 {
+			return errors.New("clip needs an enabled installation with --context-bytes")
+		}
+		return clip(os.Stdin, out, state.TextBytes)
 	}
 	fmt.Fprintf(out, "OMV %s %s  |  Vibe CLI >= %s  |  %s\n", version(), edition, minVibeVersion, base)
 	if err := checkDirs(base); err != nil {
@@ -295,6 +327,12 @@ func runCommand(args []string, out io.Writer, preview *installPlan) (result erro
 		}
 		return errors.New("OMV is disabled. Run enable before updating")
 	}
+	if byteLimit < 0 {
+		byteLimit = 0
+		if prev != nil {
+			byteLimit = prev.TextBytes
+		}
+	}
 	manual := windows{}
 	models := aliases{}
 	if prev != nil {
@@ -341,7 +379,7 @@ func runCommand(args []string, out io.Writer, preview *installPlan) (result erro
 	if preview != nil {
 		*preview = installPlan{
 			Version: version(), Edition: edition, VibeCLI: minVibeVersion, Directory: base,
-			Scope: "project", Mode: mode, PluginOnly: only, InspectAgent: !only, Models: models, Contexts: manual,
+			Scope: "project", Mode: mode, PluginOnly: only, InspectAgent: !only, TextBytes: byteLimit, Models: models, Contexts: manual,
 			Packs: append([]string{}, selected...), Roles: map[string]windowPreview{},
 		}
 		if *user {
@@ -351,7 +389,7 @@ func runCommand(args []string, out io.Writer, preview *installPlan) (result erro
 			preview.Previous = prev.Version
 		}
 	}
-	if err := configure(files, base, *user, only, models, manual, mode, out, preview); err != nil {
+	if err := configure(files, base, *user, only, models, manual, byteLimit, mode, out, preview); err != nil {
 		return err
 	}
 	if err := addPacks(files, selected); err != nil {
@@ -361,6 +399,7 @@ func runCommand(args []string, out io.Writer, preview *installPlan) (result erro
 	next.Packs = selected
 	next.Contexts = manual
 	next.Mode = mode
+	next.TextBytes = byteLimit
 	if len(selected) > 0 {
 		fmt.Fprintln(out, "Optional skill packs:", strings.Join(selected, ", "))
 	} else {
@@ -376,7 +415,7 @@ func runCommand(args []string, out io.Writer, preview *installPlan) (result erro
 	if err := checkVacant(base, additions, false); err != nil {
 		return err
 	}
-	same := prev != nil && prev.Version == next.Version && maps.Equal(prev.Files, next.Files) && maps.Equal(prev.Contexts, next.Contexts)
+	same := prev != nil && prev.Version == next.Version && prev.TextBytes == next.TextBytes && maps.Equal(prev.Files, next.Files) && maps.Equal(prev.Contexts, next.Contexts)
 	if same && mode == "auto" {
 		if err := checkExecutable(filepath.Join(base, runtimePath())); err != nil {
 			if cmd == "doctor" {

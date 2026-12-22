@@ -33,6 +33,7 @@ func guide(args []string, out io.Writer) error {
 // The same validated dry run backs the agent's JSON and the terminal wizard.
 // No config contents, credentials or automatically discovered aliases are emitted.
 type installPlan struct {
+	TextBytes     int                      `json:"context_bytes"`
 	Version       string                   `json:"version"`
 	Edition       string                   `json:"edition"`
 	VibeCLI       string                   `json:"vibe_cli"`
@@ -52,6 +53,7 @@ type installPlan struct {
 }
 
 type windowPreview struct {
+	Readers int    `json:"max_readers,omitempty"`
 	Tokens  int    `json:"window_tokens"`
 	Tier    string `json:"tier"`
 	Source  string `json:"source"`
@@ -99,6 +101,9 @@ func showPlan(out io.Writer, plan installPlan, tr func(string, string) string) {
 	if plan.SettingsError {
 		fmt.Fprintln(out, tr("Vibe settings unreadable. Using fallback or manual limits.", "无法读取 Vibe 配置，将使用保守档或手动上限。"))
 	}
+	if plan.TextBytes > 0 {
+		fmt.Fprintf(out, tr("Additional UTF-8 cap per excerpt, brief or result: %d bytes.\n", "每份摘录、简报或结果另限 %d 个 UTF-8 字节。\n"), plan.TextBytes)
+	}
 	if plan.InspectAgent {
 		fmt.Fprintln(out, tr("Primary agents: omv and omv-inspect.", "主代理包含 omv 和 omv-inspect。"))
 	}
@@ -127,6 +132,9 @@ func showPlan(out io.Writer, plan installPlan, tr func(string, string) string) {
 			source = tr(source, "未知，暂用保守档")
 		}
 		fmt.Fprintf(out, "  %s  %d tokens (%s)  %s", role, w.Tokens, w.Tier, source)
+		if w.Readers > 0 {
+			fmt.Fprintf(out, tr("  readers ≤ %d, brief/result %d/%d tokens", "  读者上限 %d，简报/结果 %d/%d tokens"), w.Readers, w.Brief, w.Reply)
+		}
 		if cap := plan.Contexts[role]; cap > 0 && cap != w.Tokens {
 			fmt.Fprintf(out, tr(" (requested %d)", "（指定值 %d）"), cap)
 		}
@@ -206,8 +214,8 @@ func setup(args []string, in io.Reader, out io.Writer) error {
 			break // The user has edited the windows. This is the final preview.
 		}
 		fmt.Fprintln(out, tr(
-			"Enter model context windows such as 256k oracle=128k, auto to clear all, or Enter to keep these settings. q cancels.",
-			"输入模型上下文窗口上限，如 256k oracle=128k。输入 auto 清除全部手动限制，直接回车保留当前设置，q 取消。"))
+			"Enter token limits (200k oracle=128k) and/or bytes=200KB per handoff. auto clears tokens, bytes=auto clears bytes. Enter keeps settings. q cancels.",
+			"输入 token 窗口上限，如 200k oracle=128k。可另加 bytes=200KB 限制单份交接。auto 清除 token 限制，bytes=auto 清除字节限制，回车保留，q 取消。"))
 		answer, err := ask("> ")
 		if err != nil {
 			return err
@@ -222,6 +230,14 @@ func setup(args []string, in io.Reader, out io.Writer) error {
 		parsed := windows{}
 		valid := true
 		for _, value := range values {
+			if unit, ok := strings.CutPrefix(value, "bytes="); ok {
+				if _, err := parseBytes(unit); err != nil {
+					fmt.Fprintln(out, tr(err.Error(), "字节格式无效。可用 200000、200KB、200KiB 或 auto。"))
+					valid = false
+					break
+				}
+				continue
+			}
 			if err := parsed.set(value); err != nil {
 				fmt.Fprintln(out, tr(err.Error(), "窗口格式无效。请使用 omv、fixer 或 oracle，输入 16k 到 100m 的值或 auto。"))
 				valid = false
@@ -232,7 +248,11 @@ func setup(args []string, in io.Reader, out io.Writer) error {
 			continue
 		}
 		for _, value := range values {
-			options = append(options, "--context", value)
+			if unit, ok := strings.CutPrefix(value, "bytes="); ok {
+				options = append(options, "--context-bytes", unit)
+			} else {
+				options = append(options, "--context", value)
+			}
 		}
 	}
 	if *dry {
