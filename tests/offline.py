@@ -52,6 +52,16 @@ def run(archive):
             all((ROOT / path).read_bytes() == content for path, content in guides.items()),
             "both agent guides and AGENTS.md match the repository",
         )
+        artwork = ("docs/brand/oh-my-vibe-slim.webp", "docs/brand/swift.webp")
+        verify(
+            all(
+                path in entries
+                and (ROOT / path).read_bytes() == z.read(prefix + path)
+                and all(path in z.read(prefix + doc).decode() for doc in ("README.md", "README.zh-CN.md"))
+                for path in artwork
+            ),
+            "both offline READMEs reference bundled artwork",
+        )
         data = z.read(prefix + member)
         extras = {
             path.split("/", 2)[2]: z.read(prefix + path)

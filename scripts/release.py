@@ -78,6 +78,8 @@ with tempfile.TemporaryDirectory(dir=dist) as scratch:
     for doc in (
         "docs/adaptive-context.md",
         "docs/evidence.md",
+        "docs/brand/oh-my-vibe-slim.webp",
+        "docs/brand/swift.webp",
         "AGENTS.md",
         "INSTALL.md",
         "INSTALL.zh-CN.md",

@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.8.0 · Candidate
+## 1.8.0 · 2026-12-22
 
 - Add a single-reader 200K tier, optional UTF-8 limits in setup and install, and an explicit `clip` command. Preserve tighter manual limits when hook instructions disappear.
 - Add offline `stamp` and `evidence` commands for per-item verdicts, retry decisions and diagnostic changes. Neither stores a session history.

@@ -97,9 +97,15 @@ jobs:
         run: |
           sha256sum -c -- *.sha256
           cat > notes.md <<'NOTES'
+          ![Oh My Vibe Slim](https://raw.githubusercontent.com/zwh42/oh-my-vibe-slim/v1.8.0/docs/brand/oh-my-vibe-slim.webp)
+
           **1.8.0** adds restricted file review with `vibe --agent omv-inspect` on full installs, per-item evidence and guidance to stop repeated failures. Run the new installer with `install` and `doctor` on the original target, then start a fresh session. Use `/omv:auto` as usual. Only a leading `/omv:swarm` requests coordinated investigations for one task.
 
           **更新说明** — 完整安装可用 `vibe --agent omv-inspect` 受限审阅，工作流补充逐项验收与重复失败停损。对原目标运行新版安装器的 `install` 和 `doctor`，再开新会话。默认入口仍是 `/omv:auto`。只有用户以 `/omv:swarm` 开头明确调用，才为本次任务启用协作调查。
+
+          **Single-model setup** — for a confirmed 200,000-token window use `install --context 200k`. Add `--context-bytes 200KiB` only for an additional per-text UTF-8 budget. Use `clip` to limit a specific stream. [Offline evidence checks](https://github.com/zwh42/oh-my-vibe-slim/blob/v1.8.0/docs/evidence.md) can flag changed files, repeated failures and new diagnostics.
+
+          **单模型设置** — 已确认上下文为 200,000 token 时用 `install --context 200k`。如需另外限制单份文本，可加 `--context-bytes 200KiB`。使用 `clip` 可截取指定输入流。离线命令 `stamp` 和 `evidence` 可按编号核对证据、识别重复失败并对比诊断。
 
           **Manage offline** — run the installer with `disable`, `enable` or `uninstall` in the project root. Add `--user` for user scope. Start a new session. Removal preserves Vibe history and shared snapshots. [Upstream review](https://github.com/zwh42/oh-my-vibe-slim/blob/v1.8.0/docs/research/vibe-review-1.8.0.md).
 

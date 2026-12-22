@@ -1,4 +1,4 @@
-# Oh My Vibe Slim
+# [![Oh My Vibe Slim](docs/brand/oh-my-vibe-slim.webp)](docs/brand/swift.webp)
 
 [Adaptive context](docs/adaptive-context.md) · [简体中文](README.zh-CN.md) · [Offline release](https://github.com/zwh42/oh-my-vibe-slim/releases/latest) · [Changelog](CHANGELOG.md)
 
