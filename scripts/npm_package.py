@@ -83,6 +83,7 @@ def main() -> int:
                     "INSTALL.md",
                     "INSTALL.zh-CN.md",
                     "CHANGELOG.md",
+                    "LICENSE",
                     "GO-LICENSE.txt",
                     "TOML-LICENSE.txt",
                 ):
@@ -113,7 +114,7 @@ def main() -> int:
             "bugs": {
                 "url": "https://github.com/zwh42/oh-my-vibe-slim/issues",
             },
-            "license": "SEE LICENSE IN GO-LICENSE.txt",
+            "license": "MIT",
             "engines": {"node": ">=18"},
             "os": ["darwin", "linux", "win32"],
             "cpu": ["x64", "arm64"],
@@ -129,6 +130,7 @@ def main() -> int:
                 "INSTALL.md",
                 "INSTALL.zh-CN.md",
                 "CHANGELOG.md",
+                "LICENSE",
                 "GO-LICENSE.txt",
                 "TOML-LICENSE.txt",
             ],

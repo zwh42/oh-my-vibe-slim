@@ -113,7 +113,10 @@ If a previous OMV installation enabled optional packs, run the core installer wi
 
 Download **oh-my-vibe-slim-1.9.1-offline.zip** and its **.sha256** file from Releases. GitHub's auto-generated source archives omit the executables. Transfer both files to the target machine. On macOS run `shasum -a 256 -c oh-my-vibe-slim-1.9.1-offline.zip.sha256` before extracting. On Linux use `sha256sum -c` (or use `oh-my-vibe-slim-1.9.1-linux-offline.tar.gz` with `tar -xzf`). On Windows compare `Get-FileHash` with the checksum. The extracted archive also includes per-file SHA256SUMS.
 
-You can also run the self-contained installer via Node/npm (no postinstall downloads): `npx oh-my-vibe-slim install --project "$PROJECT"` (npmjs.org) or `npx @zwh42/oh-my-vibe-slim install --project "$PROJECT"` (GitHub Packages).
+You can also run the self-contained installer via package managers (all ship prebuilt static binaries with zero postinstall downloads):
+- **PyPI / Python**: `uvx oh-my-vibe-slim install --project "$PROJECT"` or `pip install oh-my-vibe-slim && omv install --project "$PROJECT"`
+- **npm / Node**: `npx oh-my-vibe-slim install --project "$PROJECT"` (npmjs.org) or `npx @zwh42/oh-my-vibe-slim install --project "$PROJECT"` (GitHub Packages)
+- **Go**: `go install github.com/zwh42/oh-my-vibe-slim@latest`
 
 | Platform | Apple Silicon or ARM64 | Intel or AMD x64 |
 | --- | --- | --- |

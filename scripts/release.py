@@ -134,6 +134,7 @@ with tempfile.TemporaryDirectory(dir=dist) as scratch:
         "INSTALL.zh-CN.md",
         "README.md",
         "README.zh-CN.md",
+        "LICENSE",
         "GO-LICENSE.txt",
         "CHANGELOG.md",
     ):

@@ -118,11 +118,12 @@ jobs:
         run: |
           current=$(python3 scripts/vibe_versions.py --tag "$GITHUB_REF_NAME")
           test "$current" = "$TESTED"
-      - name: Build offline npm tarballs
+      - name: Build offline npm tarballs and PyPI binary wheels
         run: |
           core_zip=$(ls dist/oh-my-vibe-slim-*-offline.zip | grep -v -- '-with-packs-')
           python3 scripts/npm_package.py --zip "$core_zip" --out-dir dist/npm
           python3 scripts/npm_package.py --zip "$core_zip" --out-dir dist/npm-gh --scope @zwh42 --registry https://npm.pkg.github.com
+          python3 scripts/pypi_wheels.py --zip "$core_zip" --out-dir dist/wheels
       - name: Publish verified offline bundle
         working-directory: dist
         env:
@@ -166,3 +167,13 @@ jobs:
           else
             npm publish dist/npm/*.tgz --access public --provenance --registry=https://registry.npmjs.org
           fi
+      - name: Publish binary wheels to PyPI via OIDC Trusted Publishing
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist/wheels
+          skip-existing: true
+          print-hash: true
+      - name: Warm Go module proxy and pkg.go.dev index
+        run: |
+          curl -fsS "https://proxy.golang.org/github.com/zwh42/oh-my-vibe-slim/@v/${GITHUB_REF_NAME}.info"
+          echo ""

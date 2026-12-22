@@ -53,8 +53,10 @@ Pushes to `main` and pull requests run verification only and never publish relea
 2. `docs/research/vibe-review-<X.Y.Z>.md` exists with all required headings and passes `python3 scripts/vibe_versions.py --tag v<X.Y.Z>`, confirming the reviewed Vibe stable release still matches GitHub and PyPI.
 3. Both `core` and `with-packs` builds pass `gofmt`, `go vet`, `go test -race`, native Linux `amd64` and `arm64` static ELF verification (`readelf -l`, no `INTERP`/`DYNAMIC`), `.tar.gz`/`.zip` offline sandbox tests and real Vibe CLI integration tests.
 
-Once all gates pass, the `release` job automatically publishes to all three channels:
+Once all gates pass, the `release` job automatically publishes to all channels:
 
 - **GitHub Release**: attaches the verified cross-platform `.zip` bundles, static Linux `.tar.gz` offline bundles (baseline x86-64 and ARM64, zero glibc dependency, no `unzip` required), standalone `omv-linux-amd64` / `omv-linux-arm64` binaries, self-contained npm tarball (`oh-my-vibe-slim-<X.Y.Z>.tgz`) and all `.sha256` checksums.
 - **GitHub Packages (npm)**: publishes `@zwh42/oh-my-vibe-slim` to `https://npm.pkg.github.com` using `GITHUB_TOKEN`.
 - **Public npm (`npmjs.org`)**: publishes `oh-my-vibe-slim` to `https://registry.npmjs.org` via **tokenless OIDC Trusted Publishing** (`id-token: write`, `--provenance`, Node 24 / npm 11, bound to `zwh42/oh-my-vibe-slim` and `ci.yml`). No `NPM_TOKEN` secret is required once Trusted Publishing is bound.
+- **PyPI (`pypi.org`)**: builds 6 platform-specific static binary wheels (`manylinux`/`musllinux` x86_64 & aarch64, macOS arm64 & x86_64, Windows amd64 & arm64) and publishes `oh-my-vibe-slim` via **tokenless PyPI OIDC Trusted Publishing** (`pypa/gh-action-pypi-publish@release/v1`, `id-token: write`, bound to `zwh42/oh-my-vibe-slim` and `ci.yml`).
+- **Go Module Proxy (`proxy.golang.org` / `pkg.go.dev`)**: triggers `https://proxy.golang.org/github.com/zwh42/oh-my-vibe-slim/@v/<tag>.info` so `go install github.com/zwh42/oh-my-vibe-slim@latest` and `pkg.go.dev` index the release immediately.

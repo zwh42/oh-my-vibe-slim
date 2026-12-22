@@ -109,7 +109,10 @@ PROJECT="$HOME/Projects/my-app"
 
 如果旧版本启用过 OMV 适配包，使用核心版执行 `install --with none` 可移除 OMV 管理的适配副本，保留模型、上下文配置和自行安装的外部技能。省略此参数时核心版会在改动前停止。如需保留适配包，请用下方的扩展版升级。
 
-请下载 `oh-my-vibe-slim-1.9.1-offline.zip` 及配套的 `.sha256` 文件，传到目标机。GitHub 自动生成的源码压缩包不含安装器。macOS 可在解压前运行以下命令。Linux 可使用 `sha256sum -c`（或改用 `oh-my-vibe-slim-1.9.1-linux-offline.tar.gz` 配合 `tar -xzf`），Windows 可用 `Get-FileHash` 对照校验值。也可通过 npm 渠道运行内置二进制（安装阶段不联网下载）：`npx oh-my-vibe-slim install --project "$PROJECT"`（npmjs.org）或 `npx @zwh42/oh-my-vibe-slim install --project "$PROJECT"`（GitHub Packages）。
+请下载 `oh-my-vibe-slim-1.9.1-offline.zip` 及配套的 `.sha256` 文件，传到目标机。GitHub 自动生成的源码压缩包不含安装器。macOS 可在解压前运行以下命令。Linux 可使用 `sha256sum -c`（或改用 `oh-my-vibe-slim-1.9.1-linux-offline.tar.gz` 配合 `tar -xzf`），Windows 可用 `Get-FileHash` 对照校验值。也可通过包管理器直接运行内嵌静态二进制的安装器（安装阶段不联网下载）：
+- **PyPI / Python**：`uvx oh-my-vibe-slim install --project "$PROJECT"` 或 `pip install oh-my-vibe-slim && omv install --project "$PROJECT"`
+- **npm / Node**：`npx oh-my-vibe-slim install --project "$PROJECT"`（npmjs.org）或 `npx @zwh42/oh-my-vibe-slim install --project "$PROJECT"`（GitHub Packages）
+- **Go**：`go install github.com/zwh42/oh-my-vibe-slim@latest`
 
 ```sh
 shasum -a 256 -c oh-my-vibe-slim-1.9.1-offline.zip.sha256
