@@ -147,4 +147,16 @@ func TestWorkflowContracts(t *testing.T) {
 			}
 		}
 	}
+	// Specialists include read-only grep so weaker coordinators omitting line numbers do not stall them.
+	for role, wantTools := range map[string][]string{
+		"fixer":  {"read_file", "grep", "edit", "write_file"},
+		"oracle": {"read_file", "grep"},
+	} {
+		var cfg struct {
+			Tools []string `toml:"enabled_tools"`
+		}
+		if _, err := toml.Decode(string(files[roleFiles[role]]), &cfg); err != nil || !slices.Equal(cfg.Tools, wantTools) {
+			t.Errorf("%s enabled_tools = %v, want %v (err=%v)", role, cfg.Tools, wantTools, err)
+		}
+	}
 }

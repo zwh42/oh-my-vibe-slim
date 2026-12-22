@@ -10,9 +10,30 @@ Use the target the user chose. The source checkout and extracted archive are usu
 
 For questions, review or development, opening this directory alone does not authorize an installation. These instructions belong in the distribution. Do not copy them into the user's project.
 
+## Reference projects
+
+For every OMV development update, check [Mistral Vibe CLI](https://github.com/mistralai/mistral-vibe/releases/latest) and revisit each project below. These checks are for maintainers in the source checkout. Installation and lifecycle operations stay offline.
+
+| Project | What informed OMV and what to check |
+| --- | --- |
+| [oh-my-opencode-slim](https://github.com/alvinunreal/oh-my-opencode-slim) | Lightweight roles, direct execution and delegation recovery |
+| [Oh My ClaudeCode](https://github.com/Yeachan-Heo/oh-my-claudecode) | Scope, baseline failures and per-item verification |
+| [Oh My Codex](https://github.com/Yeachan-Heo/oh-my-codex) | Focused interviews, handoffs and retry limits |
+| [Oh My Pi](https://github.com/can1357/oh-my-pi) | Focused second opinions, review scope and diagnostic changes |
+| [Kimi Code CLI](https://github.com/MoonshotAI/kimi-code) | Separate execution from acceptance, resume only unfinished work. Check the CLI release track |
+| [Superpowers](https://github.com/obra/superpowers) | Reproduction, root causes and fresh verification |
+| [GSD Core](https://github.com/open-gsd/gsd-core) | Pause, handoff and resume, continuing the original Get Shit Done project |
+| [Cursor pstack](https://github.com/cursor/plugins/tree/main/pstack) | Optional adaptations for brief refinement, TDD and proof of results |
+| [Matt Pocock’s skills](https://github.com/mattpocock/skills) | Optional adaptations for decision review, TDD and code review |
+| [Ponytail](https://github.com/DietrichGebert/ponytail) | Optional adaptations for small solutions, diff review and repository audits |
+
+Compare the last recorded revision with the latest relevant stable release and default branch. Read release notes, relevant diffs and tests. For unversioned projects, compare commits in the relevant paths. Distinguish shipped features from proposals and unreleased changes. Record dated links, changes or lack of changes, what OMV could borrow, and why to adopt, test, defer or skip it. Record inaccessible sources and the last known revision. Never infer no changes from missing evidence.
+
+Keep the comparison in `docs/research/` and summarize each project in the release review under `## References` with a direct link to its upstream release, commit or comparison. Keep both README acknowledgments and this list in sync. Prefer native Vibe features and test candidates against offline and single-model use. Update adapted files, pinned revisions, licenses and tests together only when deliberately adopting changes.
+
 ## Mandatory review before every OMV release
 
-Before publishing any release, including a patch or prerelease, closely read all three upstream sources.
+At the start of each update and again before tagging or publishing any release, including a patch or prerelease, run `python3 scripts/vibe_versions.py` from the checkout. Check GitHub’s latest stable Vibe release against [PyPI](https://pypi.org/project/mistral-vibe/). Resolve discrepancies before proceeding. Closely read all three upstream sources.
 
 1. Read the current [Mistral Vibe CLI documentation](https://docs.mistral.ai/vibe/code/cli/agents) for each integration OMV uses. Recheck trust, precedence, agents, permissions, tools, skills, plugins, hooks, session handling, offline use and any newly affected features.
 2. Fetch the [upstream source](https://github.com/mistralai/mistral-vibe). Compare the last reviewed upstream commit with the current stable tag and default branch. Inspect the relevant implementations and tests, including changes absent from release notes. If a prior review is missing, start from OMV's minimum supported Vibe tag.
@@ -20,4 +41,6 @@ Before publishing any release, including a patch or prerelease, closely read all
 
 Record the date, source links, exact revisions, findings, impact, mitigations, test evidence and remaining limitations in `docs/research/vibe-review-<OMV version>.md` with the exact headings used by the CI release check. Update affected code, tests, roadmap and both language guides. Public compatibility instructions should state only the minimum supported Vibe version and must not prescribe specific models.
 
-Do not tag or publish until the review is recorded, release blockers are resolved, and checks cover the minimum supported CLI, both offline editions, reversible disable and clean removal. If evidence is inaccessible, report the gap and hold the release. This requirement applies to OMV maintainers, not to users installing a release.
+Under `## Source`, include one line starting with `Vibe stable ` followed by Markdown links to the exact release (`.../releases/tag/vX.Y.Z`) and its commit (`.../tree/<full SHA>`). Run `python3 scripts/vibe_versions.py --tag v<OMV-version>` to check the review before tagging.
+
+Adapt OMV to the latest stable Vibe. Run the real CLI integration suite on both the minimum and latest stable versions (once if identical) for both offline editions on Linux amd64 and arm64. Include reversible disable and clean removal. If the stable version changes, refresh the review and rerun the checks. Do not tag or publish until compatibility failures and other release blockers are resolved. If evidence is inaccessible, report the gap and hold the release. This requirement applies to OMV maintainers, not to users installing a release.

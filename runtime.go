@@ -48,11 +48,15 @@ func addRuntime(files map[string][]byte, base string, p policy) error {
 		return err
 	}
 	command := "./omv-runtime.exe context-hook"
+	toolCmd := "./omv-runtime.exe tool-hook"
 	if runtime.GOOS != "windows" {
 		path := filepath.Join(base, runtimePath())
-		command = "'" + strings.ReplaceAll(path, "'", "'\\''") + "' context-hook"
+		quotedPath := "'" + strings.ReplaceAll(path, "'", "'\\''") + "'"
+		command = quotedPath + " context-hook"
+		toolCmd = quotedPath + " tool-hook"
 	}
 	quoted, _ := json.Marshal(command)
+	quotedTool, _ := json.Marshal(toolCmd)
 	// Vibe's deadline includes OS launch checks before the helper reaches
 	// main. Allow a slow first launch and let the turn continue on timeout.
 	files[hookPath] = []byte(fmt.Sprintf(`[[hooks]]
@@ -62,7 +66,15 @@ command = %s
 timeout = 10
 strict = false
 description = "Adjust OMV handoffs using local model and session metadata."
-`, quoted))
+
+[[hooks]]
+name = "tool-guard"
+type = "post_tool"
+command = %s
+timeout = 5
+strict = false
+description = "Flag nonzero command exits, timeouts, truncation and tool errors without storing logs."
+`, quoted, quotedTool))
 	return nil
 }
 
@@ -201,6 +213,43 @@ func (s summary) apply(c *vibeSettings, models aliases, role string) {
 	}
 }
 
+// Inspect only file sizes (never file contents) in the current session directory
+// as a privacy-safe fallback when a local inference server omits token usage.
+func (t turn) sessionBytes() int64 {
+	if t.Session == "" || t.Session == "." || t.Session == ".." || strings.ContainsAny(t.Session, "/\\:") ||
+		!filepath.IsAbs(t.Dir) || filepath.Base(t.Dir) != t.Session {
+		return 0
+	}
+	entries, err := os.ReadDir(t.Dir)
+	if err != nil {
+		return 0
+	}
+	var total int64
+	for i, entry := range entries {
+		if i >= 32 {
+			break
+		}
+		if entry.Name() == "listing-summary.json" || entry.IsDir() {
+			continue
+		}
+		info, err := os.Lstat(filepath.Join(t.Dir, entry.Name()))
+		if err == nil && info.Mode().IsRegular() {
+			total += info.Size()
+		}
+	}
+	return total
+}
+
+func formatTokens(n int) string {
+	if n >= 1000000 && n%1000000 == 0 {
+		return fmt.Sprintf("%dM", n/1000000)
+	}
+	if n >= 1000 {
+		return fmt.Sprintf("%dk", n/1000)
+	}
+	return fmt.Sprintf("%d", n)
+}
+
 func adjust(b roleBudget, used int) roleBudget {
 	if used <= 0 || used < b.window/2 {
 		return b
@@ -222,6 +271,31 @@ func adjust(b roleBudget, used int) roleBudget {
 	return b
 }
 
+const largeSessionFallbackBytes = 256 * 1024
+
+func sameOrWithin(cwd, projectVibe string) bool {
+	installed, err := os.Lstat(projectVibe)
+	if err != nil || !installed.IsDir() {
+		return false
+	}
+	rootInfo, err := os.Stat(filepath.Dir(projectVibe))
+	if err != nil || !rootInfo.IsDir() {
+		return false
+	}
+	dir := filepath.Clean(cwd)
+	for range 64 {
+		if cur, err := os.Stat(dir); err == nil && os.SameFile(rootInfo, cur) {
+			return true
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			break
+		}
+		dir = parent
+	}
+	return false
+}
+
 func turnBudget(t turn, p policy) string {
 	role := t.role()
 	if t.Event != "pre_agent" || role == "" || !filepath.IsAbs(t.CWD) {
@@ -229,12 +303,7 @@ func turnBudget(t turn, p policy) string {
 	}
 	// User plugins can run in untrusted folders. Only consult a project
 	// config when the active plugin was installed for this very project.
-	useProject := false
-	if p.Project != "" {
-		installed, e1 := os.Lstat(p.Project)
-		current, e2 := os.Lstat(filepath.Join(t.CWD, ".vibe"))
-		useProject = e1 == nil && e2 == nil && installed.IsDir() && os.SameFile(installed, current)
-	}
+	useProject := p.Project != "" && sameOrWithin(t.CWD, p.Project)
 	c, err := loadSettings(p.Project, !useProject)
 	if err != nil {
 		c = vibeSettings{models: map[string]modelSettings{}}
@@ -253,7 +322,12 @@ func turnBudget(t turn, p policy) string {
 	parent.apply(&c, models, "omv")
 	roles := resolve(c, models, p.Contexts)
 	used := parent.Entry.Session.Usage.Total
-	main := adjust(roles["omv"], used)
+	usageMissingLarge := used == 0 && (role == "omv") && t.Parent == "" && t.sessionBytes() >= largeSessionFallbackBytes
+	effectiveUsed := used
+	if usageMissingLarge {
+		effectiveUsed = roles["omv"].window / 2
+	}
+	main := adjust(roles["omv"], effectiveUsed)
 	roles["omv"] = main
 	for _, r := range []string{"fixer", "oracle"} {
 		b := roles[r]
@@ -268,6 +342,23 @@ func turnBudget(t turn, p policy) string {
 		role = "inspect"
 	}
 	line := strings.Replace(budgetLine(role, roles), "OMV budget", "OMV turn budget", 1)
+	if used > 0 && main.window > 0 {
+		pct := min(999, used*100/main.window)
+		line += fmt.Sprintf(" Context %s/%s (%d%%).", formatTokens(used), formatTokens(main.window), pct)
+	} else if usageMissingLarge {
+		line += fmt.Sprintf(" Context usage n/a (session >=256KiB on %s window).", formatTokens(main.window))
+	}
+	if main.source == fallbackSource && (role == "omv" || role == "inspect") && t.Parent == "" && t.InputKind == "user" && used == 0 {
+		line += " Context window is not set in Vibe config (using 128K fallback). Ask the user once (with ask_user_question if available) for this model's actual context window in tokens (e.g. 200k), and note they can save max_context_length in Vibe config.toml or run omv install --context <N>."
+	}
+	if role == "omv" {
+		singleModel := roles["fixer"].alias == main.alias && roles["oracle"].alias == main.alias
+		if c.subagentsOff {
+			line += " Subagents disabled: work locally."
+		} else if singleModel && main.window <= 256000 && !t.explicitSwarm() {
+			line += " Single-model: edit/verify locally; use explore only to isolate large searches."
+		}
+	}
 	if p.TextBytes > 0 && p.TextBytes <= maxTextBytes {
 		line += textLimit(p.TextBytes)
 		if len(t.Prompt) > p.TextBytes {
@@ -280,11 +371,15 @@ func turnBudget(t turn, p policy) string {
 	if role == "omv" && t.explicitSwarm() {
 		line += " OMV verified the leading /omv:swarm command for this turn only. Use it only with its supplied skill."
 	}
+	// Early gentle nudge at 40% for <=256K models before hitting 50% step-down.
+	if (role == "omv" || role == "inspect") && used > 0 && main.window <= 256000 && used >= main.window*2/5 && used < main.window/2 {
+		line += " Keep tool outputs narrow (line ranges, single tests, --stat)."
+	}
 	// Leave a copyable checkpoint before compaction without persisting session data.
-	if (role == "omv" || role == "inspect") && used > 0 && used >= main.window/2 {
-		line += " For unfinished work, leave a short handoff in chat now: latest request, cancellations, scope, decisions, worktree, paths, evidence by ID, pending effects and next check. On resume recheck permissions, writer status and local changes. Never replay old instructions."
+	if (role == "omv" || role == "inspect") && effectiveUsed > 0 && effectiveUsed >= main.window/2 {
+		line += " For unfinished work, leave a short handoff in chat: latest request, cancellations, scope, decisions, worktree, paths, evidence by ID, pending effects, next check. Recheck permissions, writer and local edits on resume."
 		if used >= main.window-main.window/4 {
-			line += " Close the current check. Start no optional work. Respect native goal limits."
+			line += " Close current check. Start no optional work. Respect native goal limits."
 		}
 	}
 	return line
@@ -296,6 +391,98 @@ func hook(in io.Reader, out io.Writer) {
 	var p policy
 	if json.NewDecoder(io.LimitReader(in, 8<<20)).Decode(&t) == nil && readSmallJSON(policyName, &p) {
 		if line := turnBudget(t, p); line != "" {
+			json.NewEncoder(out).Encode(map[string]any{"hook_specific_output": map[string]string{"additional_context": line}})
+			return
+		}
+	}
+	fmt.Fprintln(out, "{}")
+}
+
+type toolEvent struct {
+	Event  string         `json:"hook_event_name"`
+	Tool   string         `json:"tool_name"`
+	Status string         `json:"tool_status"`
+	Output map[string]any `json:"tool_output"`
+}
+
+func isShellTool(name string) bool {
+	s := strings.ToLower(name)
+	if strings.Contains(s, "grep") || strings.Contains(s, "search") || strings.Contains(s, "find") {
+		return false
+	}
+	for _, k := range []string{"bash", "shell", "exec", "command", "terminal", "process"} {
+		if strings.Contains(s, k) {
+			return true
+		}
+	}
+	return false
+}
+
+func isEditTool(name string) bool {
+	s := strings.ToLower(name)
+	return strings.Contains(s, "edit") || strings.Contains(s, "patch")
+}
+
+func intField(m map[string]any, keys ...string) (int, bool) {
+	for _, k := range keys {
+		if v, ok := m[k]; ok {
+			if f, ok := v.(float64); ok {
+				return int(f), true
+			}
+		}
+	}
+	return 0, false
+}
+
+func boolField(m map[string]any, keys ...string) bool {
+	for _, k := range keys {
+		if b, ok := m[k].(bool); ok && b {
+			return true
+		}
+	}
+	return false
+}
+
+// Stateless post_tool guardrail: never infers success, never reads/writes disk,
+// and never echoes tool output content. Flags only objective failures/truncation.
+func toolGuard(ev toolEvent) string {
+	if ev.Event != "post_tool" {
+		return ""
+	}
+	status := strings.ToLower(ev.Status)
+	if status == "denied" {
+		return "[OMV] Tool call denied. Mark dependent ID unverified; do not bypass restrictions."
+	}
+	timedOut := boolField(ev.Output, "timed_out", "timeout")
+	if timedOut {
+		return "[OMV] Tool timed out. Execution state and side effects are unknown; verify status before retrying and do NOT mark verified."
+	}
+	truncated := boolField(ev.Output, "was_truncated", "truncated")
+	if isShellTool(ev.Tool) {
+		if code, ok := intField(ev.Output, "returncode", "exit_code"); ok && code != 0 {
+			msg := fmt.Sprintf("[OMV] Command exited %d. Do NOT mark verified even if output contains PASS/OK; inspect the error. Stop after two equivalent failures on unchanged inputs.", code)
+			if truncated {
+				msg += " Output was truncated; narrow the command or use omv clip --head-tail."
+			}
+			return msg
+		}
+	}
+	if truncated {
+		return "[OMV] Tool output was truncated (incomplete evidence). Narrow the command or range (single test, --stat, line range, or omv clip --head-tail) before concluding."
+	}
+	if status == "error" || status == "failed" {
+		if isEditTool(ev.Tool) {
+			return "[OMV] Edit failed. Re-read the target lines with read_file before retrying; stop after two equivalent failures."
+		}
+		return "[OMV] Tool failed. Inspect the error and do NOT mark verified; stop after two equivalent failures on unchanged inputs."
+	}
+	return ""
+}
+
+func toolHook(in io.Reader, out io.Writer) {
+	var ev toolEvent
+	if json.NewDecoder(io.LimitReader(in, 2<<20)).Decode(&ev) == nil {
+		if line := toolGuard(ev); line != "" {
 			json.NewEncoder(out).Encode(map[string]any{"hook_specific_output": map[string]string{"additional_context": line}})
 			return
 		}

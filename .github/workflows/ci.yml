@@ -7,6 +7,24 @@ on:
 permissions:
   contents: read
 jobs:
+  vibe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      versions: ${{ steps.resolve.outputs.versions }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Check compatibility policy
+        run: python3 -m unittest discover -s tests -p 'test_*.py'
+      - name: Resolve minimum and latest stable Vibe and verify release review
+        id: resolve
+        run: |
+          args=()
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then args=(--tag "$GITHUB_REF_NAME"); fi
+          versions=$(python3 scripts/vibe_versions.py "${args[@]}")
+          echo "versions=$versions" >> "$GITHUB_OUTPUT"
   build:
     strategy:
       fail-fast: false
@@ -36,34 +54,25 @@ jobs:
           go test -race -cover ./...
       - name: Build offline distribution
         run: python scripts/release.py ${{ matrix.edition == 'with-packs' && '--with-packs' || '' }}
-      - name: Require a versioned upstream review and matching release tag
-        if: startsWith(github.ref, 'refs/tags/v')
-        run: |
-          version="$(python -c 'import json; print(json.load(open("payload/plugins/omv/plugin.json"))["version"])')"
-          test "$GITHUB_REF_NAME" = "v$version"
-          review="docs/research/vibe-review-$version.md"
-          test -s "$review"
-          for section in Documentation Source Changelog Impact Verification Limitations; do
-            grep -Fxq "## $section" "$review"
-          done
-          grep -Eq 'github.com/mistralai/mistral-vibe/(tree|commit)/[0-9a-f]{40}' "$review"
-          grep -Fq 'https://docs.mistral.ai/vibe/code/cli/' "$review"
       - uses: actions/upload-artifact@v4
         with:
           name: offline-${{ matrix.edition }}
           path: |
             dist/*-offline.zip
             dist/*-offline.zip.sha256
+            dist/*-linux*-offline.tar.gz
+            dist/*-linux*-offline.tar.gz.sha256
             dist/omv-linux-*
           if-no-files-found: error
           retention-days: 7
   linux:
-    needs: build
+    needs: [build, vibe]
     strategy:
       fail-fast: false
       matrix:
         edition: [core, with-packs]
         arch: [amd64, arm64]
+        vibe: ${{ fromJSON(needs.vibe.outputs.versions) }}
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 15
     steps:
@@ -78,49 +87,76 @@ jobs:
           name: offline-${{ matrix.edition }}
           path: dist
       - name: Check native static binary, offline installation and Vibe CLI
-        run: bash tests/linux.sh "${{ matrix.arch }}" "${{ matrix.edition }}"
+        run: bash tests/linux.sh "${{ matrix.arch }}" "${{ matrix.edition }}" "${{ matrix.vibe }}"
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: linux
+    needs: [linux, vibe]
     permissions:
       contents: write
+      packages: write
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - uses: actions/download-artifact@v4
         with:
+          path: dist
           pattern: offline-*
           merge-multiple: true
+      - name: Confirm the reviewed stable release is still current
+        env:
+          TESTED: ${{ needs.vibe.outputs.versions }}
+        run: |
+          current=$(python3 scripts/vibe_versions.py --tag "$GITHUB_REF_NAME")
+          test "$current" = "$TESTED"
+      - name: Build offline npm tarballs
+        run: |
+          core_zip=$(ls dist/oh-my-vibe-slim-*-offline.zip | grep -v -- '-with-packs-')
+          python3 scripts/npm_package.py --zip "$core_zip" --out-dir dist/npm
+          python3 scripts/npm_package.py --zip "$core_zip" --out-dir dist/npm-gh --scope @zwh42 --registry https://npm.pkg.github.com
       - name: Publish verified offline bundle
+        working-directory: dist
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           sha256sum -c -- *.sha256
+          (cd npm && sha256sum -c -- *.sha256)
           cat > notes.md <<'NOTES'
-          ![Oh My Vibe Slim](https://raw.githubusercontent.com/zwh42/oh-my-vibe-slim/v1.8.0/docs/brand/oh-my-vibe-slim.webp)
+          ![Oh My Vibe Slim](https://raw.githubusercontent.com/zwh42/oh-my-vibe-slim/v1.9.0/docs/brand/oh-my-vibe-slim.webp)
 
-          **1.8.0** adds restricted file review with `vibe --agent omv-inspect` on full installs, per-item evidence and guidance to stop repeated failures. Run the new installer with `install` and `doctor` on the original target, then start a fresh session. Use `/omv:auto` as usual. Only a leading `/omv:swarm` requests coordinated investigations for one task.
+          **1.9.0** slims and restructures all nine core prompts (~21% smaller) for mid-size and local models with ~200K contexts, adds a stateless `post_tool` guardrail (`omv:tool-guard`), extracts context windows from Vibe `config.toml` (prompting the user once when unset), upgrades `omv clip` with `--bytes` and `--head-tail`, adds `omv diff-summary`, and ships statically linked Linux `.tar.gz` offline bundles. Run the new installer with `install` and `doctor` on the original target, then start a fresh session.
 
-          **更新说明** — 完整安装可用 `vibe --agent omv-inspect` 受限审阅，工作流补充逐项验收与重复失败停损。对原目标运行新版安装器的 `install` 和 `doctor`，再开新会话。默认入口仍是 `/omv:auto`。只有用户以 `/omv:swarm` 开头明确调用，才为本次任务启用协作调查。
+          **更新说明** — **1.9.0** 将全部 9 份核心提示词精简重构约 21%（面向 ~200K 上下文与本地中小模型），新增无状态 `post_tool` 客观异常护栏（`omv:tool-guard`），优先从 Vibe `config.toml` 提取上下文窗口并在缺失时主动询问用户，升级 `omv clip --head-tail` 与新增 `omv diff-summary`，并新增静态链接的 Linux `.tar.gz` 离线安装包。请对原目标运行新版安装器的 `install` 和 `doctor`，然后开启新会话。
 
-          **Single-model setup** — for a confirmed 200,000-token window use `install --context 200k`. Add `--context-bytes 200KiB` only for an additional per-text UTF-8 budget. Use `clip` to limit a specific stream. [Offline evidence checks](https://github.com/zwh42/oh-my-vibe-slim/blob/v1.8.0/docs/evidence.md) can flag changed files, repeated failures and new diagnostics.
+          **Linux offline bundles** — download `oh-my-vibe-slim-1.9.0-linux-offline.tar.gz` (or `-with-packs`) with its `.sha256` for minimal or older-glibc Linux hosts that have `tar` and `gzip` without `unzip`. Both `omv-linux-amd64` (baseline x86-64) and `omv-linux-arm64` are statically linked (`CGO_ENABLED=0`, zero glibc dependency) and can also be downloaded directly as standalone binaries. Both architectures pass native Linux static-linking, network-isolated offline, and real Vibe CLI integration tests.
 
-          **单模型设置** — 已确认上下文为 200,000 token 时用 `install --context 200k`。如需另外限制单份文本，可加 `--context-bytes 200KiB`。使用 `clip` 可截取指定输入流。离线命令 `stamp` 和 `evidence` 可按编号核对证据、识别重复失败并对比诊断。
+          **Linux 离线包** — 可直接下载 `oh-my-vibe-slim-1.9.0-linux-offline.tar.gz`（或扩展版）及校验文件，仅需 `tar` 和 `gzip`（无需 `unzip`），内含静态链接的基线 x86-64 与 ARM64 二进制（零 glibc 依赖，兼容传统企业 Linux 环境）与 `install.sh`；也可单独下载 `omv-linux-amd64` 或 `omv-linux-arm64`。
 
-          **Manage offline** — run the installer with `disable`, `enable` or `uninstall` in the project root. Add `--user` for user scope. Start a new session. Removal preserves Vibe history and shared snapshots. [Upstream review](https://github.com/zwh42/oh-my-vibe-slim/blob/v1.8.0/docs/research/vibe-review-1.8.0.md).
+          **npm / GitHub Packages** — the release also attaches `oh-my-vibe-slim-1.9.0.tgz` (self-contained with native static binaries, zero postinstall downloads) and publishes `@zwh42/oh-my-vibe-slim` to GitHub Packages. Run `npx @zwh42/oh-my-vibe-slim install --project "$PROJECT"` or install offline from the tarball.
 
-          **停用与卸载** — 在项目根目录用安装器运行 `disable`、`enable` 或 `uninstall`。用户级安装加 `--user`。操作后开启新会话。卸载会保留 Vibe 的历史和共享快照。
-
-          **Install with an agent** — point it to `AGENTS.md` in either offline ZIP. [English](https://github.com/zwh42/oh-my-vibe-slim/blob/v1.8.0/INSTALL.md) · [简体中文](https://github.com/zwh42/oh-my-vibe-slim/blob/v1.8.0/INSTALL.zh-CN.md). Every binary supports `guide en` and `guide zh-CN` offline. Run `setup` for the terminal wizard. Agents can preview with `install --project DIR --dry-run --json`.
-
-          **让 Agent 安装** — 把解压目录交给 Agent，让它读取 `AGENTS.md`。单文件可用 `guide zh-CN` 输出指南，或运行 `setup --lang zh-CN` 选择目录、核对模型上下文窗口，确认后安装并检查。
-
-          **Linux** — run `uname -m`. Choose `omv-linux-amd64` for x86_64 or `omv-linux-arm64` for aarch64. Download the matching `.sha256` too. Verify with `sha256sum -c`, then run `chmod u+x` on the binary. The core installer runs offline without root access, an archive utility or third-party skills. Both architectures have native Linux integration tests.
-
-          For other platforms, download the core offline ZIP. Only the separate with-packs ZIP includes optional skill adaptations. The minimum supported version is Mistral Vibe CLI 3.2.7. Configure a model separately.
-
-          Linux 可直接下载对应架构的独立安装器和校验文件。x86_64 选 `omv-linux-amd64`，aarch64 选 `omv-linux-arm64`。校验后赋予执行权限即可离线安装，不需要 root 权限或第三方技能。完整离线 ZIP 含中英文指南，扩展版 ZIP 另含可选技能包。最低支持版本为 Mistral Vibe CLI 3.2.7。模型需另行配置。
+          **Other platforms & review** — download `oh-my-vibe-slim-1.9.0-offline.zip` (or `-with-packs-offline.zip`) and verify its `.sha256`. Minimum supported version: Mistral Vibe CLI 3.2.7. [Upstream review](https://github.com/zwh42/oh-my-vibe-slim/blob/v1.9.0/docs/research/vibe-review-1.9.0.md).
           NOTES
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "Oh My Vibe Slim $GITHUB_REF_NAME" --notes-file notes.md \
-            -- *-offline.zip *-offline.zip.sha256 omv-linux-*
+            -- *-offline.zip *-offline.zip.sha256 *-offline.tar.gz *-offline.tar.gz.sha256 omv-linux-* npm/*.tgz npm/*.tgz.sha256
+      - name: Publish scoped npm package to GitHub Packages
+        env:
+          NODE_AUTH_TOKEN: ${{ github.token }}
+        run: |
+          printf '%s\n' "//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}" > ~/.npmrc
+          npm publish dist/npm-gh/*.tgz --registry=https://npm.pkg.github.com
+      - name: Publish public npm package when NPM_TOKEN is configured
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -z "$NODE_AUTH_TOKEN" ]; then
+            echo "NPM_TOKEN secret not configured; skipping npmjs.org publish."
+            exit 0
+          fi
+          printf '%s\n' "//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}" > ~/.npmrc
+          npm publish dist/npm/*.tgz --access public --registry=https://registry.npmjs.org

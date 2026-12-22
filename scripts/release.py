@@ -1,10 +1,13 @@
 """Build the offline distribution. Developer tools: Go with vendored TOML and the Python standard library."""
 
 import argparse
+import gzip
 import hashlib
+import io
 import json
 import os
 import subprocess
+import tarfile
 import tempfile
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
@@ -23,6 +26,22 @@ version = json.loads((root / "payload/plugins/omv/plugin.json").read_text())["ve
 variant = "-with-packs" if with_packs else ""
 name = f"oh-my-vibe-slim-{version}{variant}-offline"
 archive = dist / (name + ".zip")
+linux_name = f"oh-my-vibe-slim-{version}-linux{variant}-offline"
+linux_archive = dist / (linux_name + ".tar.gz")
+
+LINUX_INSTALL_SH = b"""#!/bin/sh
+set -eu
+DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+case "$(uname -m)" in
+  x86_64|amd64) BIN="$DIR/bin/omv-linux-amd64" ;;
+  aarch64|arm64) BIN="$DIR/bin/omv-linux-arm64" ;;
+  *) echo "Unsupported Linux architecture: $(uname -m)" >&2; exit 1 ;;
+esac
+if [ "$#" -eq 0 ]; then
+  exec "$BIN" setup
+fi
+exec "$BIN" "$@"
+"""
 
 
 def sha(data):
@@ -41,6 +60,7 @@ def builds(folder):
                 GOSUMDB="off",
                 GOOS=system,
                 GOARCH=arch,
+                GOAMD64="v1",
                 CGO_ENABLED="0",
                 GOWORK="off",
                 GOFLAGS="",
@@ -69,6 +89,35 @@ def add(z, path, data):
     info.create_system = 3
     info.external_attr = (0o100755 if path.startswith("bin/") else 0o100644) << 16
     z.writestr(info, data, compress_type=ZIP_DEFLATED, compresslevel=9)
+
+
+def write_linux_tarball(folder, files):
+    linux_files = {
+        path: data
+        for path, data in files.items()
+        if not path.startswith("bin/") or path.startswith("bin/omv-linux-")
+    }
+    linux_files["install.sh"] = LINUX_INSTALL_SH
+    sums = "".join(f"{sha(data)}  {path}\n" for path, data in sorted(linux_files.items()))
+    linux_files["SHA256SUMS"] = sums.encode()
+    staged = folder / linux_archive.name
+    with staged.open("wb") as raw:
+        with gzip.GzipFile(filename="", mode="wb", fileobj=raw, compresslevel=9, mtime=0) as gz:
+            with tarfile.open(fileobj=gz, mode="w", format=tarfile.PAX_FORMAT) as tf:
+                for path, data in sorted(linux_files.items()):
+                    ti = tarfile.TarInfo(name=linux_name + "/" + path)
+                    ti.size = len(data)
+                    ti.mtime = 1767225600
+                    ti.uid = 0
+                    ti.gid = 0
+                    ti.uname = ""
+                    ti.gname = ""
+                    ti.mode = 0o755 if (path.startswith("bin/") or path == "install.sh") else 0o644
+                    tf.addfile(ti, io.BytesIO(data))
+    staged.replace(linux_archive)
+    checksum = f"{sha(linux_archive.read_bytes())}  {linux_archive.name}\n"
+    (dist / (linux_archive.name + ".sha256")).write_text(checksum, encoding="ascii")
+    print(checksum.strip())
 
 
 with tempfile.TemporaryDirectory(dir=dist) as scratch:
@@ -112,6 +161,8 @@ with tempfile.TemporaryDirectory(dir=dist) as scratch:
         if z.testzip() is not None:
             raise RuntimeError("corrupt ZIP")
     staged.replace(archive)
+
+    write_linux_tarball(folder, files)
 
 checksum = f"{sha(archive.read_bytes())}  {archive.name}\n"
 (dist / (archive.name + ".sha256")).write_text(checksum, encoding="ascii")

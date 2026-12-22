@@ -35,6 +35,25 @@ func TestByteUnitsAndClipping(t *testing.T) {
 	if clip(bytes.NewReader([]byte{0xff}), io.Discard, 8) == nil {
 		t.Fatal("accepted invalid UTF-8")
 	}
+	// Head-tail mode keeps both head and tail (where errors live) within strict UTF-8 byte budget.
+	var okBuf bytes.Buffer
+	if err := clipHeadTail(strings.NewReader("short log\n"), &okBuf, 128); err != nil || okBuf.String() != "short log\n" {
+		t.Fatal(okBuf.String(), err)
+	}
+	longLog := "HEADER_START\n" + strings.Repeat("噪声line-padding-0123456789\n", 40) + "FATAL: ERR_TAIL_99\n"
+	var ht bytes.Buffer
+	err := clipHeadTail(strings.NewReader(longLog), &ht, 200)
+	if err == nil || len(ht.Bytes()) > 200 || !strings.HasPrefix(ht.String(), "HEADER") ||
+		!strings.Contains(ht.String(), "omitted ") || !strings.Contains(ht.String(), "ERR_TAIL_99") {
+		t.Fatalf("bad head-tail clip (len=%d err=%v): %q", len(ht.Bytes()), err, ht.String())
+	}
+	if clipHeadTail(bytes.NewReader([]byte{0xff}), io.Discard, 128) == nil {
+		t.Fatal("head-tail accepted invalid UTF-8")
+	}
+	var tiny bytes.Buffer
+	if err := clipHeadTail(strings.NewReader("你🌍!"), &tiny, 5); err == nil || tiny.String() != "你" {
+		t.Fatalf("tiny head-tail fallback: %q %v", tiny.String(), err)
+	}
 }
 
 func TestCombinedBudgets(t *testing.T) {
@@ -132,9 +151,18 @@ func TestManualCeilingSurvivesMissingHook(t *testing.T) {
 }
 
 func TestFixedPromptSizes(t *testing.T) {
-	// UTF-8 source lengths before the single-model changes. A regression
-	// here repeats on every session or /omv:auto invocation.
-	for path, limit := range map[string]int{primary: 2407, plugin + "/skills/auto/SKILL.md": 2331} {
+	// Keep fixed prompt overhead tight for 200K / mid-size models.
+	for path, limit := range map[string]int{
+		primary:                              2000,
+		inspector:                            1350,
+		roleFiles["fixer"]:                   1450,
+		roleFiles["oracle"]:                  1400,
+		plugin + "/skills/auto/SKILL.md":     1700,
+		plugin + "/skills/plan/SKILL.md":     1850,
+		plugin + "/skills/review/SKILL.md":   2750,
+		plugin + "/skills/deepwork/SKILL.md": 4000,
+		plugin + "/skills/swarm/SKILL.md":    3650,
+	} {
 		data, err := bundle.ReadFile("payload/" + path)
 		if err != nil || len(data) > limit {
 			t.Errorf("%s: %v, %d bytes (limit %d)", path, err, len(data), limit)

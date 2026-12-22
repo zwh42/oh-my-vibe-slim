@@ -47,6 +47,7 @@ type installPlan struct {
 	Models        aliases                  `json:"model_overrides"`
 	Contexts      windows                  `json:"context_overrides"`
 	Roles         map[string]windowPreview `json:"roles"`
+	CompactTip    int                      `json:"recommended_compact_threshold,omitempty"`
 	SettingsError bool                     `json:"settings_unreadable"`
 	Count         int                      `json:"file_count"`
 	Changes       bool                     `json:"would_change"`
@@ -103,6 +104,11 @@ func showPlan(out io.Writer, plan installPlan, tr func(string, string) string) {
 	}
 	if plan.TextBytes > 0 {
 		fmt.Fprintf(out, tr("Additional UTF-8 cap per excerpt, brief or result: %d bytes.\n", "每份摘录、简报或结果另限 %d 个 UTF-8 字节。\n"), plan.TextBytes)
+	}
+	if plan.CompactTip > 0 {
+		fmt.Fprintf(out, tr(
+			"Tip: set auto_compact_threshold = %d in Vibe config.toml to compact earlier on smaller local models.\n",
+			"提示：本地中小模型建议在 Vibe config.toml 中设置 auto_compact_threshold = %d，避免上下文过长降质。\n"), plan.CompactTip)
 	}
 	if plan.InspectAgent {
 		fmt.Fprintln(out, tr("Primary agents: omv and omv-inspect.", "主代理包含 omv 和 omv-inspect。"))
@@ -213,9 +219,22 @@ func setup(args []string, in io.Reader, out io.Writer) error {
 		if len(options) > len(target) {
 			break // The user has edited the windows. This is the final preview.
 		}
-		fmt.Fprintln(out, tr(
-			"Enter token limits (200k oracle=128k) and/or bytes=200KB per handoff. auto clears tokens, bytes=auto clears bytes. Enter keeps settings. q cancels.",
-			"输入 token 窗口上限，如 200k oracle=128k。可另加 bytes=200KB 限制单份交接。auto 清除 token 限制，bytes=auto 清除字节限制，回车保留，q 取消。"))
+		var missing []string
+		for _, role := range []string{"omv", "fixer", "oracle"} {
+			if plan.Roles[role].Unknown {
+				missing = append(missing, role)
+			}
+		}
+		if len(missing) > 0 {
+			fmt.Fprintf(out, tr(
+				"Context window was not found in Vibe config for: %s (128K fallback).\nEnter the actual window in tokens (e.g. 200k oracle=128k) and/or bytes=200KB. Enter keeps the 128K fallback. q cancels.\n",
+				"未在 Vibe 配置中找到以下角色的上下文窗口：%s（当前暂用 128K 保守档）。\n请输入实际支持的窗口大小（按本地服务真实 ctx-size，如 200k oracle=128k），可另加 bytes=200KB。回车保留 128K 保守档，q 取消。\n"),
+				strings.Join(missing, ", "))
+		} else {
+			fmt.Fprintln(out, tr(
+				"Extracted context window from Vibe config. Enter limits to override (e.g. 200k oracle=128k) and/or bytes=200KB. auto clears tokens, bytes=auto clears bytes. Enter keeps settings. q cancels.",
+				"已从 Vibe 配置提取上下文窗口。直接回车保留，或输入覆盖值（如 200k oracle=128k）及 bytes=200KB。auto 清除 token 限制，bytes=auto 清除字节限制，q 取消。"))
+		}
 		answer, err := ask("> ")
 		if err != nil {
 			return err

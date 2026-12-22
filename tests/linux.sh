@@ -18,10 +18,20 @@ esac
 archives=(dist/*-offline.zip)
 test "${#archives[@]}" -eq 1
 archive=${archives[0]}
+tarballs=(dist/*-linux*-offline.tar.gz)
+test "${#tarballs[@]}" -eq 1
+tarball=${tarballs[0]}
 unzip -q "$archive" -d dist
+tar_dir=$(mktemp -d)
+trap 'rm -rf "$tar_dir"' EXIT
+tar -xzf "$tarball" -C "$tar_dir"
+tar_root="${tar_dir}/$(basename "${tarball%.tar.gz}")"
+(cd "$tar_root" && sha256sum -c SHA256SUMS >/dev/null)
+"$tar_root/install.sh" version
 program="omv-linux-$arch"
 exe="${archive%.zip}/bin/$program"
 test -x "$exe"
+cmp "$exe" "$tar_root/bin/$program"
 if [[ "$2" == core ]]; then
   cmp "$exe" "dist/$program"
   # Downloaded files may have lost the executable bit.
@@ -40,5 +50,6 @@ fi
 # repository code. The Vibe test below uses a separate loopback model fixture.
 sudo /usr/bin/unshare --net --setgid "$(id -g)" --setuid "$(id -u)" \
   -- "$(command -v python)" tests/offline.py "$archive"
-python -m pip install --disable-pip-version-check mistral-vibe==3.2.7
+python -m pip install --disable-pip-version-check "mistral-vibe==${3:?expected Vibe version}"
+vibe --version
 python tests/integration.py "$exe" "${flags[@]}"

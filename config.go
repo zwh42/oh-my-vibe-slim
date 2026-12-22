@@ -22,6 +22,7 @@ type vibeSettings struct {
 	active         string
 	models         map[string]modelSettings
 	hasThreshold   bool
+	subagentsOff   bool
 	projectAliases map[string]bool
 }
 
@@ -44,6 +45,13 @@ func (c *vibeSettings) merge(alias string, row map[string]any, project bool) {
 	}
 	if n, ok := row["max_context_length"].(int64); ok && n > 0 {
 		m.window = int(n)
+	} else if m.window == 0 {
+		for _, alt := range []string{"context_window", "context_length"} {
+			if n, ok := row[alt].(int64); ok && n > 0 {
+				m.window = int(n)
+				break
+			}
+		}
 	}
 	if _, ok := row["auto_compact_threshold"]; ok {
 		m.hasThreshold = true
@@ -81,6 +89,9 @@ func (c *vibeSettings) read(path string, project bool) error {
 	}
 	if _, ok := cfg["auto_compact_threshold"]; ok {
 		c.hasThreshold = true
+	}
+	if enabled, ok := cfg["enable_subagents"].(bool); ok {
+		c.subagentsOff = !enabled
 	}
 	switch rows := cfg["models"].(type) {
 	case []map[string]any:
@@ -145,6 +156,12 @@ func loadSettings(base string, user bool) (vibeSettings, error) {
 	}
 	if os.Getenv("VIBE_AUTO_COMPACT_THRESHOLD") != "" {
 		c.hasThreshold = true
+	}
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("VIBE_ENABLE_SUBAGENTS"))) {
+	case "0", "false", "no":
+		c.subagentsOff = true
+	case "1", "true", "yes":
+		c.subagentsOff = false
 	}
 	return c, nil
 }

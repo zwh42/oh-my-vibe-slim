@@ -186,3 +186,42 @@ func TestThresholdRange(t *testing.T) {
 		})
 	}
 }
+
+func TestLocalCompactRecommendation(t *testing.T) {
+	dir := t.TempDir()
+	base := filepath.Join(dir, ".vibe")
+	write(t, filepath.Join(base, "config.toml"), `active_model = "qwen"
+[models.qwen]
+name = "qwen4-27b"
+provider = "local"
+max_context_length = 200000
+`)
+	out := execute(t, dir, "install", "--dry-run")
+	if !strings.Contains(out, "auto_compact_threshold = 100000") {
+		t.Fatalf("expected local compact recommendation, got:\n%s", out)
+	}
+	// Once user sets a threshold, recommendation disappears.
+	write(t, filepath.Join(base, "config.toml"), `active_model = "qwen"
+[models.qwen]
+name = "qwen4-27b"
+provider = "local"
+max_context_length = 200000
+auto_compact_threshold = 90000
+`)
+	out = execute(t, dir, "install", "--dry-run")
+	if strings.Contains(out, "auto_compact_threshold =") {
+		t.Fatalf("unexpected recommendation when threshold already configured:\n%s", out)
+	}
+	// Also extracts context_window / matches by model name when active_model uses the name.
+	write(t, filepath.Join(base, "config.toml"), `active_model = "glm-5.3-flash"
+[[models]]
+alias = "fast"
+name = "glm-5.3-flash"
+provider = "local"
+context_window = 200000
+`)
+	out = execute(t, dir, "install", "--dry-run")
+	if !strings.Contains(out, "Context omv = 200000 (config)") {
+		t.Fatalf("expected 200000 extracted by model name / context_window, got:\n%s", out)
+	}
+}

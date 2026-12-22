@@ -31,13 +31,18 @@ func TestAdaptiveInstall(t *testing.T) {
 	if _, err := toml.Decode(h, &manifest); err != nil {
 		t.Fatal(err)
 	}
-	if len(manifest.Hooks) != 1 {
-		t.Fatalf("expected one context hook, got %s", h)
+	if len(manifest.Hooks) != 2 {
+		t.Fatalf("expected context and tool-guard hooks, got %s", h)
 	}
 	hook := manifest.Hooks[0]
 	if hook.Type != "pre_agent" || !strings.Contains(hook.Command, "context-hook") ||
 		hook.Timeout != 10 || hook.Strict {
 		t.Fatalf("expected a non-strict context hook with a 10s deadline, got %s", h)
+	}
+	guard := manifest.Hooks[1]
+	if guard.Type != "post_tool" || !strings.Contains(guard.Command, "tool-hook") ||
+		guard.Timeout != 5 || guard.Strict {
+		t.Fatalf("expected a non-strict tool-guard hook with a 5s deadline, got %s", h)
 	}
 	agent := filepath.Join(base, primary)
 	if strings.Contains(read(t, agent), "auto_compact_threshold") {
@@ -226,6 +231,115 @@ func TestExplicitSwarm(t *testing.T) {
 			if got := strings.Contains(turnBudget(event, policy{}), "OMV verified the leading /omv:swarm"); got != tc.want {
 				t.Errorf("%s: confirmation for %+v = %v", agent, tc, got)
 			}
+		}
+	}
+}
+
+func TestLocalSmallModelBudgets(t *testing.T) {
+	project := t.TempDir()
+	dir := filepath.Join(t.TempDir(), "sess-200k")
+	p := policy{Project: filepath.Join(project, ".vibe"), Contexts: windows{"omv": 200000}}
+	write(t, filepath.Join(p.Project, "config.toml"), `active_model = "qwen27b"
+[models.qwen27b]
+name = "qwen4-27b"
+provider = "local"
+max_context_length = 200000
+`)
+	ev := turn{Event: "pre_agent", InputKind: "user", Agent: "omv", Session: "sess-200k", Dir: dir, CWD: project, Prompt: "fix bug"}
+
+	// 40% usage triggers early narrow-output nudge, explicit usage display, and single-model guidance.
+	fakeSummary(t, dir, "qwen27b", 200000, 80000)
+	got := turnBudget(ev, p)
+	for _, want := range []string{"(200K tier)", "Context 80k/200k (40%).", "Single-model: edit/verify locally", "Keep tool outputs narrow"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in %s", want, got)
+		}
+	}
+
+	// Host enable_subagents = false switches to explicit local-only note.
+	write(t, filepath.Join(p.Project, "config.toml"), `enable_subagents = false
+active_model = "qwen27b"
+[models.qwen27b]
+name = "qwen4-27b"
+provider = "local"
+max_context_length = 200000
+`)
+	got = turnBudget(ev, p)
+	if !strings.Contains(got, "Subagents disabled: work locally.") || strings.Contains(got, "Single-model:") {
+		t.Fatalf("unexpected subagents-off budget: %s", got)
+	}
+
+	// Local server omits token usage (totalTokens == 0) while session files grow >= 256KiB.
+	fakeSummary(t, dir, "qwen27b", 200000, 0)
+	write(t, filepath.Join(dir, "journal.jsonl"), strings.Repeat("a", largeSessionFallbackBytes))
+	got = turnBudget(ev, p)
+	for _, want := range []string{"(<128K tier)", "Context usage n/a", "handoff in chat"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing fallback %q in %s", want, got)
+		}
+	}
+
+	// Subdirectory of the installed project still extracts max_context_length from project config.
+	sub := filepath.Join(project, "pkg", "sub")
+	write(t, filepath.Join(sub, "keep"), "")
+	subEv := turn{Event: "pre_agent", InputKind: "user", Agent: "omv", CWD: sub, Prompt: "check"}
+	got = turnBudget(subEv, policy{Project: filepath.Join(project, ".vibe")})
+	if !strings.Contains(got, "(200K tier)") || strings.Contains(got, "Ask the user once") {
+		t.Fatalf("expected 200K from project config in subdir, got: %s", got)
+	}
+
+	// Missing context window in Vibe config asks the user once on a fresh turn.
+	write(t, filepath.Join(p.Project, "config.toml"), `active_model = "mystery"
+[models.mystery]
+name = "mystery-27b"
+provider = "local"
+`)
+	askEv := turn{Event: "pre_agent", InputKind: "user", Agent: "omv", CWD: project, Prompt: "hello"}
+	got = turnBudget(askEv, policy{Project: filepath.Join(project, ".vibe")})
+	if !strings.Contains(got, "(128K tier)") || !strings.Contains(got, "Ask the user once") {
+		t.Fatalf("expected missing-window user question prompt, got: %s", got)
+	}
+	// Once conversation usage is nonzero, do not keep asking on every subsequent turn.
+	fakeSummary(t, dir, "mystery", 0, 5000)
+	askEv.Session, askEv.Dir = "sess-200k", dir
+	got = turnBudget(askEv, policy{Project: filepath.Join(project, ".vibe")})
+	if strings.Contains(got, "Ask the user once") {
+		t.Fatalf("should not nag after turn 1, got: %s", got)
+	}
+}
+
+func TestToolGuardHook(t *testing.T) {
+	runHook := func(payload string) string {
+		var out bytes.Buffer
+		toolHook(strings.NewReader(payload), &out)
+		return strings.TrimSpace(out.String())
+	}
+	// Normal successes and grep exit 1 (no matches) stay silent.
+	for _, quiet := range []string{
+		`{"hook_event_name":"post_tool","tool_name":"file_system.bash","tool_status":"success","tool_output":{"returncode":0,"stdout":"secret"}}`,
+		`{"hook_event_name":"post_tool","tool_name":"grep","tool_status":"success","tool_output":{"returncode":1}}`,
+		`{"hook_event_name":"pre_agent","tool_name":"bash","tool_status":"error"}`,
+		`malformed-json`,
+	} {
+		if got := runHook(quiet); got != "{}" {
+			t.Errorf("expected silent {}, got %s for %s", got, quiet)
+		}
+	}
+	for _, tc := range []struct {
+		payload string
+		want    string
+	}{
+		{`{"hook_event_name":"post_tool","tool_name":"file_system.bash","tool_status":"success","tool_output":{"returncode":1,"stdout":"PASS secret-token"}}`, "Command exited 1"},
+		{`{"hook_event_name":"post_tool","tool_name":"bash","tool_status":"success","tool_output":{"exit_code":2,"was_truncated":true}}`, "Output was truncated"},
+		{`{"hook_event_name":"post_tool","tool_name":"bash","tool_status":"success","tool_output":{"timed_out":true}}`, "Tool timed out"},
+		{`{"hook_event_name":"post_tool","tool_name":"read_file","tool_status":"success","tool_output":{"was_truncated":true}}`, "omv clip --head-tail"},
+		{`{"hook_event_name":"post_tool","tool_name":"write_file","tool_status":"denied"}`, "Tool call denied"},
+		{`{"hook_event_name":"post_tool","tool_name":"edit","tool_status":"error"}`, "Re-read the target lines"},
+		{`{"hook_event_name":"post_tool","tool_name":"mcp_tool","tool_status":"failed"}`, "Tool failed"},
+	} {
+		got := runHook(tc.payload)
+		if !strings.Contains(got, tc.want) || strings.Contains(got, "secret-token") {
+			t.Errorf("for %s: got %s, want %q", tc.payload, got, tc.want)
 		}
 	}
 }

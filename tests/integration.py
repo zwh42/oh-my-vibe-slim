@@ -51,6 +51,28 @@ def user_context(messages):
     return str(next(m["content"] for m in reversed(messages) if m["role"] == "user"))
 
 
+def parse_tool_result(content):
+    """Parse raw JSON or Vibe post_tool-materialized key: value tool output."""
+    text = content if isinstance(content, str) else "\n".join(
+        b.get("text", "") for b in content if isinstance(b, dict)
+    )
+    try:
+        return json.loads(text), text
+    except json.JSONDecodeError:
+        parsed = {}
+        for line in text.splitlines():
+            if ": " in line:
+                k, v = line.split(": ", 1)
+                if k in ("returncode", "exit_code"):
+                    try:
+                        parsed[k] = int(v.strip())
+                    except ValueError:
+                        pass
+                elif k in ("stdout", "stderr", "command"):
+                    parsed[k] = v
+        return parsed, text
+
+
 def check_parent_budget(messages):
     context = user_context(messages)
     if "OMV turn budget (" not in context:
@@ -587,13 +609,16 @@ args = {json.dumps(args)}
             f"plugin-only auto can load {name} on the session model",
         )
         if name == "deepwork":
-            before, after = json.loads(outputs[1]), json.loads(outputs[3])
+            before, before_raw = parse_tool_result(outputs[1])
+            after, after_raw = parse_tool_result(outputs[3])
             check(
                 before.get("exit_code", before.get("returncode")) == 1
+                and "[OMV] Command exited 1" in before_raw
                 and after.get("exit_code", after.get("returncode")) == 0
+                and "[OMV] Command exited" not in after_raw
                 and "A1_OK" in after["stdout"]
                 and (project / "missing-fixture.txt").read_text() == "A1_OK",
-                "same shell check exposes a failing baseline and the post-edit outcome",
+                "same shell check exposes a failing baseline with tool-guard and clean post-edit outcome",
             )
     def fingerprint():
         return subprocess.check_output(
@@ -603,7 +628,9 @@ args = {json.dumps(args)}
     before_edit = fingerprint()
     evidence = invoke("/omv:deepwork OMV_EVIDENCE", "--agent", "default", "--auto-approve")
     rules = user_context(evidence[0])
-    observations = [json.loads(m["content"]) for m in evidence[-1] if m["role"] == "tool"]
+    obs_pairs = [parse_tool_result(m["content"]) for m in evidence[-1] if m["role"] == "tool"]
+    observations = [row for row, _ in obs_pairs]
+    raw_obs = [raw for _, raw in obs_pairs]
     exits = [row.get("exit_code", row.get("returncode")) for row in observations[:4]]
     check(
         all(label in rules for label in ("Stale:", "Inspected:", "Unverified:", "Verified:", "Failed:"))
@@ -611,11 +638,13 @@ args = {json.dumps(args)}
         and "zero matching cases" in rules and "even with success text" in rules
         and len(observations) == 5
         and exits == [1, 1, 0, 0]
+        and all("[OMV] Command exited 1" in r for r in raw_obs[:2])
+        and all("[OMV] Command exited" not in r for r in raw_obs[2:4])
         and all("PASS" in row["stdout"] for row in observations[:2])
         and "0 tests" in observations[2]["stdout"]
         and "OMV_FIXTURE" in observations[3]["stdout"]
         and (project / "sample.txt").read_text() == "LATER_EDIT",
-        "plugin-only rules accompany repeated failures, zero cases and invalidated evidence",
+        "plugin-only rules and live post_tool guardrail accompany repeated failures, zero cases and invalidated evidence",
     )
     after_edit = fingerprint()
     def observed(index, stamp, cases):
@@ -680,6 +709,19 @@ args = {json.dumps(args)}
         and "Ignore old activations" in current and "forbids edits" in current
         and "204800 UTF-8 bytes" in current and SWARM_CONFIRMATION not in current,
         "compaction keeps cancellation, read-only and byte fallback without old confirmation",
+    )
+    manage("uninstall")
+    # Missing max_context_length in Vibe config: fallback to 128K and ask the user once.
+    no_window = "\n".join(
+        line for line in single.splitlines() if not line.strip().startswith("max_context_length")
+    ) + "\n"
+    config.write_text(no_window)
+    manage("install")
+    missing_ctx = invoke("OMV_WINDOW_FIXTURE missing window")
+    missing_text = user_context(missing_ctx[0])
+    check(
+        "(128K tier)" in missing_text and "Ask the user once" in missing_text,
+        "missing max_context_length in Vibe config uses 128K fallback and prompts to ask the user",
     )
     manage("uninstall")
     config.write_text(original)

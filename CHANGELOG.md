@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.9.0 · 2026-12-22
+
+- Slim and restructure all nine core agent and skill prompts (~21% smaller overall) with explicit tool-output hygiene, local-first single-model guidance, fixed per-ID verification tables and read-only `grep` for `omv:fixer` and `omv:oracle`.
+- Extract model context windows from Vibe `config.toml` / `config.d/*.toml` (including alias or model-name lookup and project subdirectories). When no window is configured, `omv setup` prompts directly for the missing role and the runtime `pre_agent` hook instructs the coordinator to ask the user once on a fresh turn.
+- Show live `Context used/window (%)` in `pre_agent`, read Vibe's `enable_subagents`, add a 40% narrow-output nudge for windows up to 256K, fall back safely on session metadata when a local server omits streaming token usage, and surface `auto_compact_threshold` suggestions for smaller local models in `doctor` and `setup`.
+- Add a stateless, non-strict `post_tool` guardrail (`omv:tool-guard`) that stays silent on normal tool calls and flags nonzero shell exits (even when output contains `PASS`/`OK`), timeouts, truncation, denials and failed edits without storing logs.
+- Upgrade `omv clip` with standalone `--bytes` and streaming `--head-tail` mode, add offline `omv diff-summary`, and include an offline local-model evaluation script (`scripts/eval_local.py`).
+- Publish statically linked Linux offline `.tar.gz` bundles (baseline x86-64 and ARM64, zero glibc dependency, no `unzip` required, with `install.sh`) alongside standalone Linux binaries, cross-platform ZIPs and offline-capable npm packaging.
+
 ## 1.8.0 · 2026-12-22
 
 - Add a single-reader 200K tier, optional UTF-8 limits in setup and install, and an explicit `clip` command. Preserve tighter manual limits when hook instructions disappear.

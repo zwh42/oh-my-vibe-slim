@@ -97,6 +97,19 @@ func knownWindow(alias string, m modelSettings) int {
 	return 0
 }
 
+func lookupModel(c vibeSettings, alias string) modelSettings {
+	m := c.models[alias]
+	if m.window > 0 || alias == "" {
+		return m
+	}
+	for _, candidate := range c.models {
+		if candidate.name == alias && candidate.window > 0 {
+			return candidate
+		}
+	}
+	return m
+}
+
 func resolve(c vibeSettings, models aliases, manual windows) map[string]roleBudget {
 	resolved := map[string]roleBudget{}
 	for _, r := range []string{"omv", "fixer", "oracle"} {
@@ -108,9 +121,10 @@ func resolve(c vibeSettings, models aliases, manual windows) map[string]roleBudg
 				alias = parent.alias
 			}
 		}
-		n, source := c.models[alias].window, "config"
+		m := lookupModel(c, alias)
+		n, source := m.window, "config"
 		if n == 0 {
-			n, source = knownWindow(alias, c.models[alias]), "Vibe "+minVibeVersion
+			n, source = knownWindow(alias, m), "Vibe "+minVibeVersion
 		}
 		if manual[r] > 0 {
 			if n > 0 && n < manual[r] {
@@ -166,20 +180,34 @@ func thresholds(c vibeSettings, roles map[string]roleBudget, models aliases, use
 func budgetLine(role string, roles map[string]roleBudget) string {
 	if role == "inspect" {
 		b := roles["omv"]
-		return fmt.Sprintf("OMV budget (%s tier). Work locally. Read focused excerpts. Aim for %d tokens per finding.", b.tier, b.reply)
+		return fmt.Sprintf("OMV budget (%s tier). Work locally. Read line ranges; aim for %d tokens per finding.", b.tier, b.reply)
 	}
 	b := roles[role]
 	if role != "omv" {
-		return fmt.Sprintf("OMV budget (%s tier). Read focused excerpts. Aim for a report within %d tokens. Retain blockers, evidence and required fields.", b.tier, b.reply)
+		return fmt.Sprintf("OMV budget (%s tier). Read line ranges; reply within %d tokens with blockers, evidence and IDs.", b.tier, b.reply)
 	}
-	line := fmt.Sprintf("OMV budget (%s tier). Concurrent readers at most %d. Target %d tokens per brief and %d per result.", b.tier, b.readers, b.brief, b.reply)
+	line := fmt.Sprintf("OMV budget (%s tier). Concurrent readers at most %d. Target %d tokens per brief, %d per result.", b.tier, b.readers, b.brief, b.reply)
 	for _, r := range []string{"fixer", "oracle"} {
 		child := roles[r]
 		if child.brief < b.brief || child.reply < b.reply {
-			line += fmt.Sprintf(" For omv:%s use %d/%d tokens respectively.", r, child.brief, child.reply)
+			line += fmt.Sprintf(" For omv:%s use %d/%d.", r, child.brief, child.reply)
 		}
 	}
-	return line + " Work sequentially by default. Parallelize only independent reads. Pass paths and short excerpts. Keep decisions, failed checks and next steps."
+	return line + " Work sequentially by default. Read line ranges; keep logs short."
+}
+
+// Local/custom models around 200K often degrade well before the full window.
+// Recommend a conservative Vibe auto_compact_threshold without modifying config.toml.
+func compactRecommendation(c vibeSettings, roles map[string]roleBudget, mode string) int {
+	if mode != "auto" || c.hasThreshold {
+		return 0
+	}
+	b := roles["omv"]
+	m := c.models[b.alias]
+	if m.hasThreshold || m.provider == "" || m.provider == "mistral" || b.window < 32000 || b.window > 262144 {
+		return 0
+	}
+	return min(100000, max(48000, b.window/2))
 }
 
 func configure(files map[string][]byte, base string, user, only bool, models aliases, manual windows, byteLimit int, mode string, out io.Writer, preview *installPlan) error {
@@ -200,6 +228,12 @@ func configure(files map[string][]byte, base string, user, only bool, models ali
 		fmt.Fprintln(out, "Mode auto. Preview only. Vibe supplies session data at each OMV turn.")
 	} else {
 		fmt.Fprintln(out, "Mode static. Budgets are fixed at installation.")
+	}
+	if tip := compactRecommendation(c, roles, mode); tip > 0 {
+		if preview != nil {
+			preview.CompactTip = tip
+		}
+		fmt.Fprintf(out, "Tip: local model has no auto_compact_threshold; consider setting auto_compact_threshold = %d in Vibe config.toml for smaller models.\n", tip)
 	}
 	for _, r := range []string{"omv", "fixer", "oracle"} {
 		b := roles[r]

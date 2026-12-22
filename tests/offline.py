@@ -162,9 +162,12 @@ def run(archive):
         verify(runtime.read_bytes() == data, "installed hook is self-contained")
         hooks = tomllib.loads((plugin / "ai.mistral.vibe/hooks.toml").read_text())
         hook = hooks["hooks"][0]
+        guard = hooks["hooks"][1]
         verify(
-            hook["type"] == "pre_agent" and hook["timeout"] == 10 and not hook["strict"],
-            "context hook allows a slow first launch and fails open",
+            len(hooks["hooks"]) == 2
+            and hook["type"] == "pre_agent" and hook["timeout"] == 10 and not hook["strict"]
+            and guard["type"] == "post_tool" and guard["timeout"] == 5 and not guard["strict"],
+            "context and stateless tool-guard hooks fail open",
         )
         swarm = plugin / "skills/swarm/SKILL.md"
         verify(
@@ -258,6 +261,59 @@ def run(archive):
             and "204800 UTF-8 bytes" in adaptive()
             and omv("clip", answers="中文🌍").stdout == "中文🌍",
             "independent token and byte budgets survive disable and enable",
+        )
+        # Verify stateless post_tool guardrail, standalone head-tail clip, and diff-summary offline.
+        tool_fail = subprocess.run(
+            [*prefix, str(runtime), "tool-hook"],
+            cwd=plugin,
+            env=env,
+            input=json.dumps({
+                "hook_event_name": "post_tool",
+                "tool_name": "file_system.bash",
+                "tool_status": "success",
+                "tool_output": {"returncode": 1, "stdout": "PASS"},
+            }),
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        tool_ok = subprocess.run(
+            [*prefix, str(runtime), "tool-hook"],
+            cwd=plugin,
+            env=env,
+            input=json.dumps({
+                "hook_event_name": "post_tool",
+                "tool_name": "file_system.bash",
+                "tool_status": "success",
+                "tool_output": {"returncode": 0},
+            }),
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        ht = subprocess.run(
+            [*prefix, str(exe), "clip", "--bytes", "140", "--head-tail"],
+            cwd=project,
+            env=env,
+            input="HEAD\n" + ("noise-line\n" * 40) + "TAIL_ERR_42\n",
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        ds = omv(
+            "diff-summary",
+            answers="diff --git a/a.py b/a.py\n--- a/a.py\n+++ b/a.py\n@@ -1 +1 @@\n-old\n+new\n",
+        )
+        verify(
+            "Command exited 1" in tool_fail.stdout
+            and tool_ok.stdout.strip() == "{}"
+            and ht.returncode != 0
+            and len(ht.stdout.encode("utf-8")) <= 140
+            and "TAIL_ERR_42" in ht.stdout
+            and "Files changed: 1 (+1 -1)" in ds.stdout,
+            "post_tool guardrail, head-tail clip and diff-summary work offline",
         )
         omv("install", "--context", "auto", "--context-bytes", "auto", "--mode", "static")
         verify(not runtime.exists(), "static mode removes runtime helper")

@@ -78,7 +78,7 @@ Agent 可以通过 `install --project "/项目绝对路径" --dry-run --json` �
 | `x86_64` | [omv-linux-amd64](https://github.com/zwh42/oh-my-vibe-slim/releases/latest/download/omv-linux-amd64) | [SHA-256](https://github.com/zwh42/oh-my-vibe-slim/releases/latest/download/omv-linux-amd64.sha256) |
 | `aarch64` 或 `arm64` | [omv-linux-arm64](https://github.com/zwh42/oh-my-vibe-slim/releases/latest/download/omv-linux-arm64) | [SHA-256](https://github.com/zwh42/oh-my-vibe-slim/releases/latest/download/omv-linux-arm64.sha256) |
 
-在两个文件所在目录运行以下命令，先把 `PROJECT` 改为已有项目路径。安装后请保留程序，便于检查、升级和卸载。
+在两个文件所在目录运行以下命令，先把 `PROJECT` 改为已有项目路径。安装后请保留程序，便于检查、升级和卸载。Linux 离线环境如仅有 `tar` 与 `gzip`（无需 `unzip`、静态链接无 glibc 依赖、支持标准 x86-64 与 ARM64），也可直接下载 `oh-my-vibe-slim-1.9.0-linux-offline.tar.gz`（或扩展版 `oh-my-vibe-slim-1.9.0-linux-with-packs-offline.tar.gz`）及对应 `.sha256`，解压后运行 `./install.sh install --project "$PROJECT"`。
 
 ```sh
 PROJECT="$HOME/Projects/my-app"
@@ -109,12 +109,12 @@ PROJECT="$HOME/Projects/my-app"
 
 如果旧版本启用过 OMV 适配包，使用核心版执行 `install --with none` 可移除 OMV 管理的适配副本，保留模型、上下文配置和自行安装的外部技能。省略此参数时核心版会在改动前停止。如需保留适配包，请用下方的扩展版升级。
 
-请下载 `oh-my-vibe-slim-1.8.0-offline.zip` 及配套的 `.sha256` 文件，传到目标机。GitHub 自动生成的源码压缩包不含安装器。macOS 可在解压前运行以下命令。Linux 可使用 `sha256sum -c`，Windows 可用 `Get-FileHash` 对照校验值。
+请下载 `oh-my-vibe-slim-1.9.0-offline.zip` 及配套的 `.sha256` 文件，传到目标机。GitHub 自动生成的源码压缩包不含安装器。macOS 可在解压前运行以下命令。Linux 可使用 `sha256sum -c`（或改用 `oh-my-vibe-slim-1.9.0-linux-offline.tar.gz` 配合 `tar -xzf`），Windows 可用 `Get-FileHash` 对照校验值。也可通过 npm 渠道运行内置二进制（安装阶段不联网下载）：`npx @zwh42/oh-my-vibe-slim install --project "$PROJECT"`（GitHub Packages）或 `npx oh-my-vibe-slim install --project "$PROJECT"`（npm 公共仓库）。
 
 ```sh
-shasum -a 256 -c oh-my-vibe-slim-1.8.0-offline.zip.sha256
-unzip oh-my-vibe-slim-1.8.0-offline.zip
-cd oh-my-vibe-slim-1.8.0-offline
+shasum -a 256 -c oh-my-vibe-slim-1.9.0-offline.zip.sha256
+unzip oh-my-vibe-slim-1.9.0-offline.zip
+cd oh-my-vibe-slim-1.9.0-offline
 ```
 
 | 系统 | Apple 芯片或 ARM64 | Intel 或 AMD x64 |
@@ -154,7 +154,7 @@ Windows PowerShell 示例为 `./bin/omv-windows-amd64.exe install --project C:\w
 
 外部技能由用户自行安装。部分入口还会引用其他技能、文件或专用工具，例如 `grill-me` 需要 `grilling`。缺少必需条件时应说明并暂停相应步骤。核心版和下方的精选扩展包都不包含完整的第三方工具链。
 
-**仅当需要下表中的九个额外命令时**，下载扩展版 `oh-my-vibe-slim-1.8.0-with-packs-offline.zip` 及校验文件。将 `OMV` 指向扩展版压缩包中的安装器。运行 `"$OMV" version` 可查看版本类型。安装目标与上次相同。
+**仅当需要下表中的九个额外命令时**，下载扩展版 `oh-my-vibe-slim-1.9.0-with-packs-offline.zip`（Linux 可选 `oh-my-vibe-slim-1.9.0-linux-with-packs-offline.tar.gz`）及校验文件。将 `OMV` 指向扩展版压缩包中的安装器。运行 `"$OMV" version` 可查看版本类型。安装目标与上次相同。
 
 ```sh
 "$OMV" install --project "$PROJECT" --with all
@@ -203,7 +203,7 @@ OMV 优先采用 Vibe 会话索引记录的当前模型。本地配置的 `max_c
 
 **单模型 200K 窗口。** 若确认窗口为 200,000 token，向导输入 `200k`，或用 `install --context 200k`。已用 100,000 token 时，简报和结果目标分别降到 512 和 320 token。已用 150,000 时跳过可选工作。已知的更小窗口优先。
 
-**可选字节限制。** 另有文本大小要求时追加 `--context-bytes 200KiB`，向导可在同一行输入 `200k bytes=200KiB`。每份摘录、简报和返回结果各以 204,800 个 UTF-8 字节为上限。提示只引导模型，不修改用户消息或 Vibe 窗口，也不在字节与 token 间换算。要严格限制某一份输入，可用 `omv clip < log.txt`，发生截断会返回非零退出码。
+**可选字节限制与补丁摘要。** 另有文本大小要求时追加 `--context-bytes 200KiB`，向导可在同一行输入 `200k bytes=200KiB`。每份摘录、简报和返回结果各以 204,800 个 UTF-8 字节为上限。提示只引导模型，不修改用户消息或 Vibe 窗口，也不在字节与 token 间换算。要严格限制某一份日志，可用 `omv clip [--bytes 16KB] [--head-tail] < log.txt`（`--head-tail` 保留约 20% 头部与 80% 尾部报错，发生截断会返回非零退出码）。审查补丁前可用 `omv diff-summary [--bytes 32KB] < patch.diff` 生成带字节上限的变更摘要。
 
 **离线验收。** 可选命令 `omv stamp` 和 `omv evidence` 无需安装即可[按编号核对证据和比较诊断](docs/evidence.md)。可以识别检查后输入发生变化、重复失败和状态未知的操作。
 
@@ -241,4 +241,18 @@ vibe --agent omv
 
 [离线运行指南](https://docs.mistral.ai/vibe/code/cli/offline-models)要求另行检查本地推理、流式用量统计、遥测、更新与外部工具。用户级钩子不读取当前项目配置。宿主策略可能限制技能、工具和并行数，请以实际会话为准。
 
-项目参考 [oh-my-opencode-slim](https://github.com/alvinunreal/oh-my-opencode-slim) 的工作方式，使用 Vibe 原生[插件](https://docs.mistral.ai/vibe/code/cli/plugins)、[代理](https://docs.mistral.ai/vibe/code/cli/agents)和[技能](https://docs.mistral.ai/vibe/code/cli/skills)。插件接口仍在实验阶段。开发及测试命令见 [英文说明](README.md#development)。集成测试使用本地模拟模型，验证接口和调度，不衡量真实模型的分工质量或成本。
+OMV 使用 Vibe 原生[插件](https://docs.mistral.ai/vibe/code/cli/plugins)、[代理](https://docs.mistral.ai/vibe/code/cli/agents)和[技能](https://docs.mistral.ai/vibe/code/cli/skills)。插件接口仍在实验阶段。开发及测试命令见 [英文说明](README.md#development)。集成测试使用本地模拟模型，验证接口和调度，不衡量真实模型的分工质量或成本。
+
+## 致谢
+
+OMV 基于 [Mistral Vibe CLI](https://github.com/mistralai/mistral-vibe) 开发。感谢以下项目的维护者和贡献者。
+
+| 参考项目 | 对 OMV 的启发 |
+| --- | --- |
+| [oh-my-opencode-slim](https://github.com/alvinunreal/oh-my-opencode-slim) | 保持角色分工轻量，简单任务由主代理直接完成。 |
+| [Oh My ClaudeCode](https://github.com/Yeachan-Heo/oh-my-claudecode) 和 [Oh My Codex](https://github.com/Yeachan-Heo/oh-my-codex) | 只追问会改变方案的问题，区分已有失败和新增失败，及时停止无效重试。 |
+| [Oh My Pi](https://github.com/can1357/oh-my-pi) | 在高风险决策前找一个反例，审查时优先报告新增诊断。 |
+| [Kimi Code CLI](https://github.com/MoonshotAI/kimi-code) | 分开记录任务执行情况与验收证据，恢复时只补未完成的部分。 |
+| [Superpowers](https://github.com/obra/superpowers) 和 [Get Shit Done](https://github.com/gsd-build/get-shit-done)（现为 [GSD Core](https://github.com/open-gsd/gsd-core)） | 先复现故障，修复后重新取证，暂停时留下简短交接说明。 |
+
+可选的 `with-packs` 扩展版改编了 [Cursor pstack](https://github.com/cursor/plugins/tree/main/pstack)、[Matt Pocock 的技能库](https://github.com/mattpocock/skills)和 [Ponytail](https://github.com/DietrichGebert/ponytail) 的部分技能。各包随附来源版本和许可证。两个版本均使用 [Go](https://github.com/golang/go) 和 [BurntSushi/toml](https://github.com/BurntSushi/toml)。

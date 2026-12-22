@@ -56,15 +56,17 @@ A later turn can move back up after Vibe compacts the conversation. Each turn us
 
 ### One model around 200K
 
-For a confirmed 200,000-token window use `--context 200k`. The 200K tier keeps one reader. At 100,000 tokens used, aim for 512 tokens per brief and 320 per result. At 150,000 skip optional work. If a native goal is already active, report evidence and blockers there. OMV starts no additional loop.
+For a confirmed 200,000-token window use `--context 200k`. The 200K tier keeps one reader and tells single-model sessions to edit and verify locally, using `explore` only to isolate bulky searches. The hook shows live `Context used/window (%)` when reported. At 40% used it nudges narrow tool outputs; at 50% (100,000 tokens) brief and result targets drop to 512 and 320 with a handoff reminder; at 75% (150,000) it stops optional work. If a local inference server omits streaming token usage (`totalTokens = 0`) while session files grow large (>=256 KiB, checked via metadata only without reading contents), OMV steps down and prompts for a handoff anyway. For mid-size local models (such as 27B/Flash class), `doctor` and `setup` also suggest configuring an earlier Vibe `auto_compact_threshold` (e.g. `100000`) in `config.toml`. If `enable_subagents = false` is set in Vibe, OMV switches directly to local-only guidance. If a native goal is already active, report evidence and blockers there. OMV starts no additional loop.
 
-### Optional UTF-8 limit
+Auto mode also installs a stateless, non-strict `post_tool` guardrail (`omv:tool-guard`). It stays silent (`{}`) on normal tool calls and never infers success or writes logs, but flags nonzero shell exits (even when logs contain `PASS`/`OK`), timeouts, truncated tool output, denied calls and failed edits so smaller models do not hallucinate verification.
+
+### Optional UTF-8 limit & diff summary
 
 `--context-bytes 200000` and `--context-bytes 200KB` mean 200,000 bytes. `200KiB` means 204,800. The range is 1 to 1,073,741,824 bytes. K and M are decimal, KiB and MiB binary. Enter `200k bytes=200KiB` in setup to set both values or `bytes=auto` to remove only the byte limit. It is off by default and retained on upgrade.
 
 Both installation modes ask for each excerpt, brief and result to fit both limits. The auto hook can flag a long incoming prompt. It does not truncate messages or count the whole conversation in bytes. There is no fixed conversion between UTF-8 length and tokens.
 
-To bound a specific stream locally, run `"$OMV" clip --project "$PROJECT" < log.txt` or use `--user`. This requires an enabled install with a byte limit. The command writes a UTF-8 prefix and exits nonzero on truncation or invalid input. Treat partial output as incomplete evidence.
+To bound a specific stream locally, run `"$OMV" clip --project "$PROJECT" < log.txt` (or standalone `"$OMV" clip --bytes 16KB --head-tail < log.txt`). `--head-tail` keeps ~20% head and ~80% tail where build and test failures usually appear, streaming in `O(limit)` memory. Truncation or invalid UTF-8 always exits nonzero; treat partial output as incomplete evidence. To summarize a large unified diff within a strict byte cap before review (especially for `omv-inspect`), run `"$OMV" diff-summary --bytes 32KB < patch.diff`.
 
 ## Switching models
 
@@ -78,8 +80,8 @@ vibe --agent omv --model wide-local
 OMV follows the model Vibe records for the session, including changes visible in its local session index at the next turn. No reinstall is needed. A model's maximum window and the remaining space in the conversation are separate inputs.
 
 1. For model identity, the session's active alias wins. If missing, OMV uses the role's configured alias or the inherited model. Local defaults come from `VIBE_ACTIVE_MODEL` or `active_model`.
-2. For the window, OMV takes the smaller of the configured `max_context_length` and a matching cached session card when both are available. If neither is available it checks selected versioned Mistral IDs. It reads user `config.d/*.toml`, user `config.toml` and the working directory's `.vibe/config.toml` in that order. It never probes a provider.
-3. Unknown models use the 128K tier unless you supply a working window. If a local server runs a smaller window than its model card advertises, set the real `max_context_length` in Vibe or set an OMV limit.
+2. For the window, OMV reads `max_context_length` (falling back to `context_window` or `context_length` if present, matching by alias or model name) from user `config.d/*.toml`, user `config.toml` and the installed project's `.vibe/config.toml` (including subdirectories of that project) in that order, taking the smaller of local config and a matching cached session card when both are available. If neither is available it checks selected versioned Mistral IDs. It never probes a provider.
+3. Unknown models use the 128K tier unless you supply a working window. When the active model's window is missing from Vibe config, session metadata, and `--context`, `omv setup` explicitly prompts for it and the runtime hook asks the coordinator to ask the user once (via `ask_user_question` if available) on a fresh turn. If a local server runs a smaller window than its model card advertises, set the real `max_context_length` in Vibe or set an OMV limit.
 4. With unavailable session metadata, OMV uses local settings and skips usage-based reductions. A disabled or failed hook leaves the text fallback in the plugin. The fallback uses the 128K tier or a smaller manual cap. Compaction can remove the hook instructions and parts of combined skills. Recheck the latest request, cancelled actions, active writer and changed inputs before continuing. An old Swarm activation never carries forward.
 
 ### First turn uses the fallback

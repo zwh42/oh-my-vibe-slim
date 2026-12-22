@@ -53,7 +53,8 @@ func version() string {
 const help = `Usage: omv install|doctor|disable|enable|uninstall [--project DIR | --user] [options]
        omv setup [--lang en|zh-CN] [--project DIR | --user] [--dry-run]
        omv guide [en|zh-CN]
-       omv clip [--project DIR | --user] < text
+       omv clip [--project DIR | --user] [--bytes N] [--head-tail] < text
+       omv diff-summary [--bytes N] < patch.diff
        omv stamp FILE [FILE ...]
        omv evidence < checks.json
        omv version|licenses
@@ -134,6 +135,27 @@ func runCommand(args []string, out io.Writer, preview *installPlan) (result erro
 	}
 	cmd := args[0]
 	switch cmd {
+	case "diff-summary":
+		df := flag.NewFlagSet("diff-summary", flag.ContinueOnError)
+		df.SetOutput(io.Discard)
+		diffLimit := 32000
+		df.Func("bytes", "max UTF-8 output bytes (default 32KB)", func(value string) error {
+			n, err := parseBytes(value)
+			if err == nil {
+				diffLimit = n
+			}
+			return err
+		})
+		if err := df.Parse(args[1:]); errors.Is(err, flag.ErrHelp) {
+			fmt.Fprintln(out, help)
+			return nil
+		} else if err != nil {
+			return err
+		}
+		if df.NArg() != 0 {
+			return errors.New("usage: omv diff-summary [--bytes N] < patch.diff")
+		}
+		return diffSummary(os.Stdin, out, diffLimit)
 	case "stamp":
 		return stamp(args[1:], out)
 	case "evidence":
@@ -162,13 +184,25 @@ func runCommand(args []string, out io.Writer, preview *installPlan) (result erro
 	flags.SetOutput(io.Discard)
 	project := flags.String("project", "", "project root")
 	user := flags.Bool("user", false, "install for the current user")
-	only, dry, asJSON := false, false, false
+	only, dry, asJSON, headTail := false, false, false, false
 	changes := aliases{}
 	contextChanges := windows{}
 	byteLimit := -1
+	clipBytes := 0
 	mode := ""
 	var selected []string
 	var explicit bool
+	if cmd == "clip" {
+		flags.BoolVar(&headTail, "head-tail", false, "keep ~20% head and ~80% tail on truncation")
+		flags.Func("bytes", "standalone UTF-8 byte cap (e.g. 16KB, 200KiB)", func(value string) error {
+			n, err := parseBytes(value)
+			if err != nil || n == 0 {
+				return errors.New("expected 1 to 1073741824 bytes, e.g. 16KB or 200KiB")
+			}
+			clipBytes = n
+			return nil
+		})
+	}
 	if cmd == "install" {
 		flags.BoolVar(&asJSON, "json", false, "structured preview")
 		flags.BoolVar(&only, "plugin-only", false, "omit both primary agents")
@@ -243,17 +277,24 @@ func runCommand(args []string, out io.Writer, preview *installPlan) (result erro
 		return err
 	}
 	if cmd == "clip" {
-		if err := checkDirs(base); err != nil {
-			return err
+		limit := clipBytes
+		if limit == 0 {
+			if err := checkDirs(base); err != nil {
+				return err
+			}
+			state, err := inspect(base)
+			if err != nil {
+				return err
+			}
+			if state == nil || state.Disabled || state.TextBytes == 0 {
+				return errors.New("clip needs --bytes N or an enabled installation with --context-bytes")
+			}
+			limit = state.TextBytes
 		}
-		state, err := inspect(base)
-		if err != nil {
-			return err
+		if headTail {
+			return clipHeadTail(os.Stdin, out, limit)
 		}
-		if state == nil || state.Disabled || state.TextBytes == 0 {
-			return errors.New("clip needs an enabled installation with --context-bytes")
-		}
-		return clip(os.Stdin, out, state.TextBytes)
+		return clip(os.Stdin, out, limit)
 	}
 	fmt.Fprintf(out, "OMV %s %s  |  Vibe CLI >= %s  |  %s\n", version(), edition, minVibeVersion, base)
 	if err := checkDirs(base); err != nil {
@@ -515,6 +556,10 @@ func warnOtherScope(out io.Writer, base string, user bool) {
 func main() {
 	if len(os.Args) == 2 && os.Args[1] == "context-hook" {
 		hook(os.Stdin, os.Stdout)
+		return
+	}
+	if len(os.Args) == 2 && os.Args[1] == "tool-hook" {
+		toolHook(os.Stdin, os.Stdout)
 		return
 	}
 	if err := run(os.Args[1:], os.Stdout); err != nil {
