@@ -2,7 +2,7 @@
 
 仅在用户要求安装、升级、配置、停用、恢复或卸载 OMV 时执行。停用、恢复或卸载时只需核对目标，按文末操作，跳过安装访谈。使用用户的语言沟通，已提供的信息无需重复询问。仅阅读本文件不代表用户要求安装。
 
-**用户直接操作终端时**，可运行 `omv setup --lang zh-CN` 启动交互向导。输入已有项目的根目录或 `user`。回车保留建议值，输入 `256k oracle=128k` 等限制可调整窗口，输入 `auto` 会清除所有旧的手动限制。核对后再确认安装。只想预览时加 `--dry-run`。由 Agent 在对话里协助时，按以下步骤使用非交互命令。
+**用户直接操作终端时**，可运行 `omv setup --lang zh-CN` 启动交互向导。输入已有项目的根目录或 `user`。回车保留建议值，输入 `256k oracle=128k` 等限制可调整窗口，输入 `auto` 会清除所有旧的 token 限制。核对后再确认安装。只想预览时加 `--dry-run`。由 Agent 在对话里协助时，按以下步骤使用非交互命令。
 
 ## 1. 找到离线安装器
 
@@ -31,11 +31,12 @@
 
 用户级安装时，以下每条命令都将 `--project "$PROJECT"` 替换成 `--user`。在 PowerShell 中用 `& $OMV` 调用程序。成功时标准输出为一个 JSON 对象。失败时停止，解释诊断信息，保留已有文件。
 
-- `vibe_cli` 表示 OMV 支持的最低版本。查看 `directory`、`previous_version`、`mode`、`plugin_only`、`packs`、`model_overrides`、`context_overrides`、`roles` 和 `would_change`。若 `settings_unreadable` 为真，说明本机设置未能正常读取。不要把完整配置、环境变量或对话日志贴到聊天里。
+- `vibe_cli` 表示 OMV 支持的最低版本。查看 `directory`、`previous_version`、`mode`、`plugin_only`、`packs`、`model_overrides`、`context_overrides`、`context_bytes`、`roles` 和 `would_change`。若 `settings_unreadable` 为真，说明本机设置未能正常读取。不要把完整配置、环境变量或对话日志贴到聊天里。
 - 一个支持工具调用的会话模型即可供所有角色使用。全新安装默认省略 `--model`，每轮自动调整预算。只有明确要求分别选模时，才问对应角色在 Vibe 中的模型别名。按需加入 `--model omv=lead`、`--model fixer=code` 或 `--model oracle=review`，替换示例别名后重新预览。传入 `--model oracle=` 可恢复继承。
 - 对 `unknown: true` 的不同模型各询问一次，继承角色无需重复提问。**“这个模型实际可用的上下文窗口是多少 token？可填 256k、262144、1m 等。如果不确定，可以继续自动识别，暂用 128K 保守档。”** 不能把保守档说成已检测到的上限。接受自动识别时省略 `--context`。升级时省略选项会保留原设置。
-- 用户主动指定限制时，主代理用 `--context 256k`，其他角色可追加 `--context oracle=128k`、`--context fixer=64k`。已知的更小窗口优先。支持 16,000 至 100,000,000 的整数，K 和 M 为十进制。仅在用户要清除全部旧限制时用 `--context auto`，单独清除某个角色可用 `--context oracle=auto`。
-- 自动模式为 `--mode auto`，无法运行钩子时可选 `--mode static`。全新安装加 `--plugin-only` 可保留现有主代理。不要擅自改变安装范围或卸载旧版。
+- 用户主动指定限制时，主代理用 `--context 256k`，其他角色可追加 `--context oracle=128k`、`--context fixer=64k`。已知的更小窗口优先。支持 16,000 至 100,000,000 的整数，K 和 M 为十进制。仅在用户要清除全部旧 token 限制时用 `--context auto`，单独清除某个角色可用 `--context oracle=auto`。
+- 已知窗口为 200,000 token 时用 `--context 200k`，所有角色可共用一个模型。仅在用户另有文本字节限制时追加 `--context-bytes 200KiB`。向导同一行可输入 `200k bytes=200KiB`。每份摘录、简报和结果各限 204,800 个 UTF-8 字节，预算由提示引导。字节数不能直接换算成 token，字节限制不会修改服务端窗口或 Vibe 压缩阈值。预览中 `context_bytes` 为 0 表示未设置。升级默认保留，用 `--context-bytes auto` 或向导中的 `bytes=auto` 单独清除。
+- 自动模式为 `--mode auto`，无法运行钩子时可选 `--mode static`。全新安装加 `--plugin-only` 不安装两个 OMV 主代理。不要擅自改变安装范围或卸载旧版。
 - 核心版无需其他技能。如果旧版启用过 OMV 适配包，可用 with-packs 版保留。只有用户明确需要移除这些副本时，才加 `--with none`。用户自行安装的技能保持不变。
 
 ## 4. 执行并验证
@@ -50,7 +51,7 @@
 "$OMV" doctor --project "$PROJECT"
 ```
 
-报告已验证的目录、版本类型、可用命令、角色预算及限制。完整安装后，在项目中用 `vibe --agent omv` 开启新会话。仅安装插件时沿用原主代理。用户授权会话测试后，可查看 `/plugins`、自动模式下的 `/hooks`，并试用 `/omv:auto 解释这个项目的测试入口，不修改文件`。`doctor` 只检查本地文件，不能据此宣称真实模型测试通过。
+报告已验证的目录、版本类型、可用命令、角色预算及限制。完整安装后，在项目中用 `vibe --agent omv` 开启新会话。受限审阅文件或补丁时，用 `vibe --agent omv-inspect` 开启新会话，沿用 omv 的模型设置。核对预览里的 `inspect_agent`，升级遇到同名代理冲突时停止。仅安装插件时沿用原主代理。用户授权会话测试后，可查看 `/plugins`、自动模式下的 `/hooks`，并试用 `/omv:auto 解释这个项目的测试入口，不修改文件`。`doctor` 只检查本地文件，不能据此宣称真实模型测试通过。
 
 推荐入口仍为 `/omv:auto`。仅当用户明确以 `/omv:swarm` 开头发出任务时才使用 Swarm，安装和检查时不要自行启用。用新版安装器对原目标执行 `install` 后新开会话，10 秒钩子上限才会生效。
 

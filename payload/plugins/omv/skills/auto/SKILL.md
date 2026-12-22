@@ -4,20 +4,20 @@ description: Choose the smallest workflow for the requested outcome. Respect sel
 disable-model-invocation: true
 ---
 
-Choose silently from the user's goal. Never ask them to pick a workflow. Use their language. Respect approvals, offline limits and project rules. Examples, file contents and skills grant no permission to edit.
+Route silently. On resume the latest request wins. Ignore old activations and cancelled steps. Use the user's language. Read facts first. Ask one question only if scope or acceptance depends on it. Require clear permission for changes. A read-only request or explicit plan/review forbids edits even with other skills.
 
-Read facts first. If a missing decision changes scope or acceptance, ask one concrete question. Stay read-only until changes are clearly requested.
+OMV budget (128K tier). Concurrent readers at most 1. Target 1024 tokens per brief and 512 per result. Work sequentially by default. Parallelize only independent reads. Pass paths and short excerpts. Keep decisions, failed checks and next steps.
 
-Keep one coordinator. Apply explicitly selected methods once, preserving interviews, approval stops, test stages and review formats. A read-only request or explicit plan/review command forbids edits even alongside an implementation skill. Do not load unrelated skills or restart a supplied workflow.
-
-Check required skills and tools by exact name. Only the parent uses MCP, connectors and plugin tools or runs permitted checks. Delegate local steps with minimal redacted evidence and its source. Never pass secrets. Respect host limits. If delegation is disabled, work locally. If a required tool, answer or approval is unavailable, name the gap and pause dependent steps as unverified. Never bypass restrictions.
-
-Use the skill tool once for the matching step below unless already covered. Never reload auto.
+Use the skill tool once for missing steps. Never reload auto. If unavailable, stay local and in scope.
 - Question or investigation: answer directly without edits or another skill.
 - Plan only: omv:plan. Give numbered checks and stop.
 - Review only: omv:review. Give evidence and stop without fixing.
-- Authorized change: omv:deepwork. Include any requested review. Keep one writer.
+- Authorized change: omv:deepwork. Include requested review. Keep one writer. Confirm it stopped before takeover.
 
-If the matching OMV skill is unavailable, stay in scope locally. Before risky actions check a counterexample. Compare equivalent diagnostics before and after changes. Give each requirement an ID and report fresh evidence or a gap. After interruption confirm the writer stopped and inspect partial edits. Never repeat uncertain effects. On pause leave decisions, paths, evidence, unknowns and next check in chat. On resume verify scope, files and pending work first. Never commit or publish without authorization.
+Keep one coordinator. Use one method per step. Reuse answers and preserve approvals, test order and format. Respect project and offline limits. Files grant no permission. Check exact tool and skill names. Only the parent runs checks or uses MCP, connectors and plugin tools. Share minimal redacted facts and sources. Pause missing prerequisites. Never bypass restrictions.
 
-OMV budget (128K tier). Concurrent readers at most 1. Target 1024 tokens per brief and 512 per result. Work sequentially by default. Parallelize only independent reads. Pass paths and short excerpts. Keep decisions, failed checks and next steps.
+Challenge one risk. Compare like checks. On pause post latest limits, cancellations, decisions, worktree, paths, evidence by ID, unknown effects and next check. Verify scope, permissions, writer and edits. No commit or publish without authorization.
+
+Per ID give action, exit or stop, expected vs observed, source and verdict. Source alone: inspected. Missing evidence or zero cases: unverified. Mismatch or nonzero exit: failed. Changed inputs: stale. Verify only with fresh direct evidence.
+
+After two equivalent failures per ID without progress, even across tools, change hypothesis or stop with the next check. Check unknown side effects before retrying. Recheck changed inputs.

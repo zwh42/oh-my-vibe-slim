@@ -18,9 +18,10 @@ const (
 )
 
 type policy struct {
-	Project  string  `json:"project,omitempty"`
-	Models   aliases `json:"models"`
-	Contexts windows `json:"contexts"`
+	TextBytes int     `json:"context_bytes,omitempty"`
+	Project   string  `json:"project,omitempty"`
+	Models    aliases `json:"models"`
+	Contexts  windows `json:"contexts"`
 }
 
 func runtimePath() string {
@@ -86,9 +87,34 @@ func (t turn) explicitSwarm() bool {
 	return len(words) > 0 && words[0] == "/omv:swarm"
 }
 
+// Only leading commands on this user turn can describe a skill combination.
+// Never echo skill names, expand a skill or grant new capabilities here.
+func (t turn) coordinationHint() string {
+	if t.Parent != "" || t.InputKind != "user" {
+		return ""
+	}
+	count := 0
+	readOnly := false
+	for _, word := range strings.Fields(t.Prompt) {
+		if !strings.HasPrefix(word, "/") || strings.ContainsAny(word[1:], "/\\") || len(word) < 2 {
+			break
+		}
+		count++
+		readOnly = readOnly || word == "/omv:plan" || word == "/omv:review"
+	}
+	if count < 2 {
+		return ""
+	}
+	line := " Reuse one method per step, keeping all approval stops. Never restart an interview."
+	if readOnly {
+		line += " Plan or review selected. Stay read-only even if another skill requests edits."
+	}
+	return line
+}
+
 func (t turn) role() string {
 	switch t.Agent {
-	case "omv":
+	case "omv", "omv-inspect":
 		return "omv"
 	case "omv:fixer":
 		return "fixer"
@@ -168,8 +194,8 @@ func (s summary) apply(c *vibeSettings, models aliases, role string) {
 		Name   string `json:"model"`
 		Window int    `json:"context_window"`
 	}
-	if m.window == 0 && json.Unmarshal([]byte(meta.Catalogue), &card) == nil &&
-		card.Window > 0 && (m.name == "" || m.name == card.Name) {
+	if json.Unmarshal([]byte(meta.Catalogue), &card) == nil &&
+		card.Window > 0 && (m.window == 0 || card.Window < m.window) && (m.name == "" || m.name == card.Name) {
 		m.window = card.Window
 		c.models[meta.Model] = m
 	}
@@ -215,7 +241,7 @@ func turnBudget(t turn, p policy) string {
 	}
 	models := aliases{}
 	maps.Copy(models, p.Models)
-	if t.Agent != "omv" && role == "omv" {
+	if t.Agent != "omv" && t.Agent != "omv-inspect" && role == "omv" {
 		delete(models, "omv")
 	}
 	self := t.index(t.Session)
@@ -238,13 +264,28 @@ func turnBudget(t turn, p policy) string {
 		b.reply = min(main.reply, b.reply)
 		roles[r] = b
 	}
+	if t.Agent == "omv-inspect" {
+		role = "inspect"
+	}
 	line := strings.Replace(budgetLine(role, roles), "OMV budget", "OMV turn budget", 1)
+	if p.TextBytes > 0 && p.TextBytes <= maxTextBytes {
+		line += textLimit(p.TextBytes)
+		if len(t.Prompt) > p.TextBytes {
+			line += " This input exceeds that limit. Keep the latest constraints and pass only references."
+		}
+	}
+	if role == "omv" {
+		line += t.coordinationHint()
+	}
 	if role == "omv" && t.explicitSwarm() {
 		line += " OMV verified the leading /omv:swarm command for this turn only. Use it only with its supplied skill."
 	}
 	// Leave a copyable checkpoint before compaction without persisting session data.
-	if role == "omv" && used >= main.window/2 {
-		line += " For unfinished work, leave a short handoff in chat now: scope, decisions, paths, evidence by ID, pending effects and next check. On resume recheck files and writer status before acting."
+	if (role == "omv" || role == "inspect") && used > 0 && used >= main.window/2 {
+		line += " For unfinished work, leave a short handoff in chat now: latest request, cancellations, scope, decisions, worktree, paths, evidence by ID, pending effects and next check. On resume recheck permissions, writer status and local changes. Never replay old instructions."
+		if used >= main.window-main.window/4 {
+			line += " Close the current check. Start no optional work. Respect native goal limits."
+		}
 	}
 	return line
 }

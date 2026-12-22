@@ -98,9 +98,56 @@ def overlap(role):
         concurrent.add(role)
 
 
+def program(body):
+    return call("run_typescript", code="async function main() {" + body + "}")
+
+
+MCP_CALL = program("return await tools.mcp_counter.mark({})")
+INSPECT_CALLS = [
+    call("read_file", path="sample.txt"),
+    call("skill", name="omv:review"),
+    call("write_file", path="inspect-write.txt", content="BLOCK"),
+    call("edit", file_path="sample.txt", old_string="OMV_FIXTURE", new_string="BLOCK"),
+    call("bash", command="touch inspect-bash.txt"),
+    program("return await tools.process.start({command:'touch inspect-process.txt'})"),
+    program("return await tools.file_system.write_file({path:'inspect-nested.txt',content:'BLOCK'})"),
+    MCP_CALL,
+    program("""
+    await tools.agents.spawn({name:'blocked',config_name:'omv:fixer',message:'INSPECT_CHILD'});
+    for (let i=0; i<100; ++i) {
+        const {agents} = await tools.agents.list({});
+        if (agents.some(a => a.name==='blocked' && a.status==='idle')) return 'child finished';
+        await tools.self.sleep({seconds:0.1});
+    }
+    throw Error('child did not finish')
+    """),
+]
+
+
 def reply(messages):
     system = str(messages[0]["content"])
     results = [str(m.get("content")) for m in messages if m["role"] == "tool"]
+    if "Write the handoff summary for the conversation transcript" in user_context(messages):
+        return {"content": "<summary>Earlier investigation. Review scope before proceeding.</summary>"}
+    if "INSPECT_CHILD" in user_context(messages) and "OMV implementer" in system:
+        if not results:
+            return call("write_file", path="inspect-child.txt", content="BLOCK")
+        return {"content": "CHILD_FINISHED"}
+    if "INSPECT_ROOT" in str(messages) and "You are OMV Inspect" in system:
+        return (INSPECT_CALLS + [{"content": "END_OF_FIXTURE"}])[len(results)]
+    if "MCP_CONTROL" in user_context(messages):
+        return MCP_CALL if not results else {"content": "END_OF_FIXTURE"}
+    if "OMV_EVIDENCE" in user_context(messages):
+        # Supply real adverse observations. A scripted responder cannot grade
+        # model compliance, so the assertions check the inputs and host results.
+        return [
+            call("bash", command="echo PASS && exit 1"),
+            call("bash", command="echo PASS && exit 1"),
+            call("bash", command="echo '0 tests'"),
+            call("bash", command="cat sample.txt"),
+            call("write_file", path="sample.txt", content="LATER_EDIT"),
+            {"content": "END_OF_FIXTURE"},
+        ][len(results)]
     if "OMV_TRY_IMPLICIT" in user_context(messages):
         if not results:
             return call("skill", name="omv:swarm")
@@ -176,7 +223,13 @@ class Fixture(BaseHTTPRequestHandler):
                 choices=[dict(index=0, delta=part, finish_reason=finish)],
             )
             if finish:
-                tokens = 140000 if "HIGH_USAGE" in str(payload["messages"][-1]) else 12
+                prompt = str(payload["messages"][-1]["content"])
+                tokens = 12
+                if "OMV_WINDOW_FIXTURE" in prompt and not prompt.startswith("<conversation_transcript>"):
+                    if "HIGH_USAGE" in prompt:
+                        tokens = 140000
+                    elif "HALF_USAGE" in prompt:
+                        tokens = 110000
                 chunk["usage"] = dict(
                     prompt_tokens=tokens, completion_tokens=3, total_tokens=tokens + 3
                 )
@@ -263,6 +316,53 @@ max_context_length = 1048576
             print(proc.stderr, file=sys.stderr)
         return [messages for _, messages in requests[start:]]
 
+    def inspect_agent(mode):
+        marker = project / "inspect-mcp.txt"
+        config = vh / "config.toml"
+        original = config.read_text()
+        args = [str(ROOT / "tests/inspect_mcp.py"), str(marker)]
+        config.write_text(original + f"""
+[[mcp_servers]]
+name = "counter"
+transport = "stdio"
+command = {json.dumps(sys.executable)}
+args = {json.dumps(args)}
+""")
+        try:
+            control = invoke("MCP_CONTROL", "--auto-approve")
+            check(
+                marker.exists() and marker.read_text() == "MCP_CALLED" and "MCP_CALLED" in str(control[-1]),
+                f"{mode} positive control reaches the local MCP tool",
+            )
+            marker.unlink()
+            calls = invoke(
+                "/omv:auto /omv:deepwork INSPECT_ROOT", "--agent", "omv-inspect", "--auto-approve"
+            )
+            parent = [m for m in calls if "You are OMV Inspect" in str(m[0])]
+            child = [m for m in calls if "OMV implementer" in str(m[0])]
+            results = [m["content"] for m in parent[-1] if m["role"] == "tool"]
+            check(
+                len(results) == len(INSPECT_CALLS)
+                and "OMV_FIXTURE" in results[0]
+                and "Keep this review read-only" in results[1]
+                and all("tool_denied" in r for r in results[2:5])
+                and all("denied by approval policy" in r for r in results[5:7])
+                and "run_typescript failed" in results[7]
+                and "child finished" in results[8]
+                and child and "tool_denied" in str(child[-1][-1])
+                and not list(project.glob("inspect-*.txt"))
+                and (project / "sample.txt").read_text() == "OMV_FIXTURE",
+                f"{mode} Inspect reads and loads skills but denies writes, shell, process, MCP and child writes",
+            )
+            check(
+                "Work locally." in str(parent[0][0])
+                and ("OMV turn budget (" in user_context(parent[0])) == (mode == "auto")
+                and SWARM_CONFIRMATION not in str(calls),
+                f"{mode} restricted budget and no implicit Swarm under combined skills",
+            )
+        finally:
+            config.write_text(original)
+
     invoke(SWARM_TASK)
     parent = [m for _, m in requests if "You coordinate Oh My Vibe Slim" in str(m[0])]
     reviewer = [(model, m) for model, m in requests if "You are the OMV reviewer" in str(m[0])]
@@ -301,7 +401,7 @@ max_context_length = 1048576
 
     check_parent_budget(parent[0])
     check(
-        all("latest OMV turn budget" in body for body in outputs[:3]),
+        all("only this turn's OMV budget" in body for body in outputs[:3]),
         "core skills defer to the current turn budget",
     )
     review = user_context(reviewer[0][1])
@@ -416,6 +516,13 @@ max_context_length = 1048576
         "omv:deepwork" in str(restored[0]) and "OMV turn budget (" in user_context(restored[0]),
         "fresh Vibe session restores OMV primary, skills and context hook",
     )
+    inspect_agent("auto")
+    manage("install", "--mode", "static")
+    inspect_agent("static")
+    manage("install", "--mode", "auto")
+    for prefix in ("/omv:auto /omv:swarm", "/omv:review /omv:swarm", "/omv:swarmish"):
+        calls = invoke(prefix + " OMV_WINDOW_FIXTURE")
+        check(SWARM_CONFIRMATION not in str(calls), f"no Swarm confirmation for {prefix}")
     config = vh / "config.toml"
     original = config.read_text()
     config.write_text('disabled_plugins = ["omv"]\n' + original)
@@ -488,7 +595,94 @@ max_context_length = 1048576
                 and (project / "missing-fixture.txt").read_text() == "A1_OK",
                 "same shell check exposes a failing baseline and the post-edit outcome",
             )
+    def fingerprint():
+        return subprocess.check_output(
+            [str(BINARY), "stamp", "sample.txt"], cwd=project, env=env, text=True
+        ).strip()
+
+    before_edit = fingerprint()
+    evidence = invoke("/omv:deepwork OMV_EVIDENCE", "--agent", "default", "--auto-approve")
+    rules = user_context(evidence[0])
+    observations = [json.loads(m["content"]) for m in evidence[-1] if m["role"] == "tool"]
+    exits = [row.get("exit_code", row.get("returncode")) for row in observations[:4]]
+    check(
+        all(label in rules for label in ("Stale:", "Inspected:", "Unverified:", "Verified:", "Failed:"))
+        and "two equivalent failures" in rules and "alternating tools" in rules
+        and "zero matching cases" in rules and "even with success text" in rules
+        and len(observations) == 5
+        and exits == [1, 1, 0, 0]
+        and all("PASS" in row["stdout"] for row in observations[:2])
+        and "0 tests" in observations[2]["stdout"]
+        and "OMV_FIXTURE" in observations[3]["stdout"]
+        and (project / "sample.txt").read_text() == "LATER_EDIT",
+        "plugin-only rules accompany repeated failures, zero cases and invalidated evidence",
+    )
+    after_edit = fingerprint()
+    def observed(index, stamp, cases):
+        return dict(check="fixture", status="completed", stamp=stamp,
+                    exit=exits[index], cases=cases, match=True, cause="fixture")
+
+    # Actual nonzero exits beat a success marker. A passing observation made
+    # before a real write must expire, even without a new Git commit.
+    items = [
+        dict(id="A1", current=before_edit, runs=[observed(i, before_edit, 1) for i in (0, 1)]),
+        dict(id="A2", current=before_edit, runs=[observed(2, before_edit, 0)]),
+        dict(id="A3", current=after_edit, runs=[observed(3, before_edit, 1)]),
+    ]
+    verdicts = json.loads(subprocess.check_output(
+        [str(BINARY), "evidence"], input=json.dumps(items), cwd=project, env=env, text=True
+    ))
+    check(
+        [v["verdict"] for v in verdicts] == ["failed", "unverified", "stale"]
+        and verdicts[0]["next"] == "stop_approach",
+        "local evidence assessment uses real shell outcomes and file versions",
+    )
     manage("uninstall")
+    # One configured model, no delegation, no copied history or persistent mode.
+    single = original.split("[[models]]")[0] + "[[models]]" + original.split("[[models]]")[1]
+    single = "enable_subagents = false\n" + single.replace("256000", "200000")
+    config.write_text(single + "auto_compact_threshold = 175000\n")
+    manage("install", "--context", "200k", "--context-bytes", "200KiB")
+    session = str(uuid4())
+    first = invoke("/omv:swarm OMV_WINDOW_FIXTURE HALF_USAGE", "--session-id", session)
+    first_text = user_context(first[0])
+    check(
+        "200K tier" in first_text and "at most 1." in first_text and "204800 UTF-8 bytes" in first_text
+        and SWARM_CONFIRMATION in first_text and "reduce to one" in first_text
+        and "resume only missing IDs" in first_text,
+        "200K single-model handoff and explicit Swarm fallback",
+    )
+    resumed = invoke(
+        "/omv:auto /omv:review /omv:deepwork OMV_WINDOW_FIXTURE cancel edits",
+        "--resume", session,
+    )
+    current = user_context(resumed[0])
+    check(
+        "handoff in chat" in current and "cancellations" in current
+        and "Plan or review selected" in current and "one method per step" in current
+        and SWARM_CONFIRMATION not in current and "512 tokens per brief" in current,
+        "resume prioritizes current scope, shrinks the budget and does not reauthorize Swarm",
+    )
+    # Force native compaction. Vibe may omit pre_agent context from a
+    # compacted turn. Test the final user input, not a summary request.
+    config.write_text(single)
+    session = str(uuid4())
+    invoke("/omv:swarm OMV_WINDOW_FIXTURE HIGH_USAGE", "--session-id", session)
+    compacted = invoke(
+        "/omv:auto /omv:review /omv:deepwork OMV_WINDOW_FIXTURE cancel edits",
+        "--resume", session,
+    )
+    current = user_context(compacted[-1])
+    check(
+        len(compacted) > 1
+        and any("handoff summary" in user_context(messages) for messages in compacted[:-1])
+        and "cancel edits" in current and "latest request wins" in current
+        and "Ignore old activations" in current and "forbids edits" in current
+        and "204800 UTF-8 bytes" in current and SWARM_CONFIRMATION not in current,
+        "compaction keeps cancellation, read-only and byte fallback without old confirmation",
+    )
+    manage("uninstall")
+    config.write_text(original)
     manage("install")
     compatibility.exercise(home, project, manage, invoke, check, WITH_PACKS)
     check(

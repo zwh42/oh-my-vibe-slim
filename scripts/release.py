@@ -77,6 +77,9 @@ with tempfile.TemporaryDirectory(dir=dist) as scratch:
     files["TOML-LICENSE.txt"] = (root / "vendor/github.com/BurntSushi/toml/COPYING").read_bytes()
     for doc in (
         "docs/adaptive-context.md",
+        "docs/evidence.md",
+        "docs/brand/oh-my-vibe-slim.webp",
+        "docs/brand/swift.webp",
         "AGENTS.md",
         "INSTALL.md",
         "INSTALL.zh-CN.md",
@@ -86,7 +89,7 @@ with tempfile.TemporaryDirectory(dir=dist) as scratch:
         "CHANGELOG.md",
     ):
         files[doc] = (root / doc).read_bytes()
-    folders = [("payload", 9)]
+    folders = [("payload", 10)]
     if with_packs:
         folders.append(("extras", 15))
     for folder_name, expected in folders:

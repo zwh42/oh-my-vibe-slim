@@ -52,6 +52,16 @@ def run(archive):
             all((ROOT / path).read_bytes() == content for path, content in guides.items()),
             "both agent guides and AGENTS.md match the repository",
         )
+        artwork = ("docs/brand/oh-my-vibe-slim.webp", "docs/brand/swift.webp")
+        verify(
+            all(
+                path in entries
+                and (ROOT / path).read_bytes() == z.read(prefix + path)
+                and all(path in z.read(prefix + doc).decode() for doc in ("README.md", "README.zh-CN.md"))
+                for path in artwork
+            ),
+            "both offline READMEs reference bundled artwork",
+        )
         data = z.read(prefix + member)
         extras = {
             path.split("/", 2)[2]: z.read(prefix + path)
@@ -79,7 +89,7 @@ def run(archive):
             )
         payload = {p[8:]: z.read(prefix + p) for p in entries if p.startswith("payload/")}
         verify(
-            len(payload) == 9
+            len(payload) == 10
             and all((ROOT / "payload" / name).read_bytes() == b for name, b in payload.items()),
             "portable payload matches source",
         )
@@ -119,6 +129,7 @@ def run(archive):
         plan = json.loads(omv("install", *target, "--dry-run", "--json").stdout)
         verify(
             plan["directory"] == str(project / ".vibe")
+            and plan["inspect_agent"]
             and plan["roles"]["omv"]["unknown"]
             and not plan["roles"]["oracle"]["unknown"]
             and plan["would_change"],
@@ -235,7 +246,20 @@ def run(archive):
                 f"offline adaptive hook tracks {tier} without reinstall",
             )
         cfg.unlink()
-        omv("install", "--mode", "static")
+        omv("install", "--context", "200k", "--context-bytes", "200KiB")
+        omv("disable")
+        omv("enable")
+        omv("doctor")
+        plan = json.loads(omv("install", *target, "--dry-run", "--json").stdout)
+        verify(
+            plan["roles"]["omv"]["window_tokens"] == 200000
+            and plan["roles"]["omv"]["max_readers"] == 1
+            and plan["context_bytes"] == 204800
+            and "204800 UTF-8 bytes" in adaptive()
+            and omv("clip", answers="中文🌍").stdout == "中文🌍",
+            "independent token and byte budgets survive disable and enable",
+        )
+        omv("install", "--context", "auto", "--context-bytes", "auto", "--mode", "static")
         verify(not runtime.exists(), "static mode removes runtime helper")
         verify(
             all((root / name).read_bytes() == b for name, b in payload.items()),
