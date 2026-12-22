@@ -96,6 +96,7 @@ jobs:
     permissions:
       contents: write
       packages: write
+      id-token: write
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -104,7 +105,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '24'
       - uses: actions/download-artifact@v4
         with:
           path: dist
@@ -153,13 +154,14 @@ jobs:
         run: |
           printf '%s\n' "//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}" > ~/.npmrc
           npm publish dist/npm-gh/*.tgz --registry=https://npm.pkg.github.com
-      - name: Publish public npm package when NPM_TOKEN is configured
+      - name: Publish public npm package via OIDC Trusted Publishing (or NPM_TOKEN fallback)
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
-          if [ -z "$NODE_AUTH_TOKEN" ]; then
-            echo "NPM_TOKEN secret not configured; skipping npmjs.org publish."
-            exit 0
+          rm -f ~/.npmrc
+          if [ -n "$NODE_AUTH_TOKEN" ]; then
+            printf '%s\n' "//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}" > ~/.npmrc
+            npm publish dist/npm/*.tgz --access public --provenance --registry=https://registry.npmjs.org
+          else
+            npm publish dist/npm/*.tgz --access public --provenance --registry=https://registry.npmjs.org
           fi
-          printf '%s\n' "//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}" > ~/.npmrc
-          npm publish dist/npm/*.tgz --access public --registry=https://registry.npmjs.org
