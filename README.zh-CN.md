@@ -12,7 +12,17 @@
 
 每行是一个独立请求。模型根据目标选择处理方式。提问、规划和审查保持只读，明确要求修改时才动手。仍可用 `/omv:plan`、`/omv:deepwork` 或 `/omv:review` 指定工作流。组合使用时保留只读限制。只读指令的执行取决于模型，强制限制请使用宿主权限。
 
+### 受限只读检查
+
+完整安装后用 `vibe --agent omv-inspect` 新开会话。可指定文件或提供补丁。没有基线时只审阅现状。检查代理沿用 omv 的模型和预算设置。仅安装插件时不安装两个主代理。
+
+配置只开放宿主可用的文件读取、搜索、技能和询问。工具菜单仍可能显示写入工具。测试覆盖编辑、写入、shell、后台进程、程序化写入、本地 MCP 以及子代理写入。宿主仍可能启动子代理，但其写入也受限。已有钩子、用户手动命令、会话存储和切换代理或权限不在保护范围内。恢复会话后请核对当前代理。普通斜杠命令不会切换权限。
+
 ### 任务怎样推进
+
+每个验收编号先写明动作、退出状态或停止原因，再给出预期、实际观察、证据出处及结论。结论分为**已验证、失败、仅审阅、未验证、待复验**。子代理中断前留下的摘要可以提供线索，主代理须复核后才能宣布成功。
+
+同一项在输入未变时两次遇到等价失败，即使换了工具也停止原方案。改查其他假设或报告阻塞。副作用未知时首次就先核实，输入改变后可复验。这些规则由模型执行，OMV 不在磁盘记录工具调用，也不强制判定 CI 结果。
 
 - **明确范围。** 先查现有实现和测试。遇到会改变验收结果的决定，再问一个具体问题。已有访谈和计划可以接着用。
 - **验证结果。** 为每个要求编号。修改前后对照同一检查，分别报告新增、已有和消失的问题。没有可比基线时只报告现状。交付时列出预期、实际结果、命令或文件位置。测试退出非零、未执行、零用例和修改后未复验都不能算通过。
@@ -39,7 +49,7 @@
 "$OMV" uninstall   # 启用或停用时均可直接卸载
 ```
 
-- 停用会把插件和可选主代理移到所选 Vibe 目录的 `.omv-slim-plugin`、`.omv-slim-agent`。用 `doctor` 查本地状态，升级前先恢复。新开普通 Vibe 会话，用 `/plugins` 和 `/hooks` 核对。运行中的会话保留原钩子。项目副本会遮盖同名用户副本，停用一处可能露出另一处。
+- 停用会把插件和可选主代理移到所选 Vibe 目录的 `.omv-slim-plugin`、`.omv-slim-agent` 和 `.omv-slim-inspect`。用 `doctor` 查本地状态，升级前先恢复。新开普通 Vibe 会话，用 `/plugins` 和 `/hooks` 核对。运行中的会话保留原钩子。项目副本会遮盖同名用户副本，停用一处可能露出另一处。
 - 卸载删除经校验的受管文件、停用副本、安装记录及由本次安装创建且仍为空的目录。原有目录、旧版未记载归属的目录、用户文件和 Vibe 的共享会话快照会保留。手动复制的安装需手动移除。
 
 ## 让 Agent 帮你安装
@@ -99,12 +109,12 @@ PROJECT="$HOME/Projects/my-app"
 
 如果旧版本启用过 OMV 适配包，使用核心版执行 `install --with none` 可移除 OMV 管理的适配副本，保留模型、上下文配置和自行安装的外部技能。省略此参数时核心版会在改动前停止。如需保留适配包，请用下方的扩展版升级。
 
-请下载 `oh-my-vibe-slim-1.7.1-offline.zip` 及配套的 `.sha256` 文件，传到目标机。GitHub 自动生成的源码压缩包不含安装器。macOS 可在解压前运行以下命令。Linux 可使用 `sha256sum -c`，Windows 可用 `Get-FileHash` 对照校验值。
+请下载 `oh-my-vibe-slim-1.8.0-offline.zip` 及配套的 `.sha256` 文件，传到目标机。GitHub 自动生成的源码压缩包不含安装器。macOS 可在解压前运行以下命令。Linux 可使用 `sha256sum -c`，Windows 可用 `Get-FileHash` 对照校验值。
 
 ```sh
-shasum -a 256 -c oh-my-vibe-slim-1.7.1-offline.zip.sha256
-unzip oh-my-vibe-slim-1.7.1-offline.zip
-cd oh-my-vibe-slim-1.7.1-offline
+shasum -a 256 -c oh-my-vibe-slim-1.8.0-offline.zip.sha256
+unzip oh-my-vibe-slim-1.8.0-offline.zip
+cd oh-my-vibe-slim-1.8.0-offline
 ```
 
 | 系统 | Apple 芯片或 ARM64 | Intel 或 AMD x64 |
@@ -144,7 +154,7 @@ Windows PowerShell 示例为 `./bin/omv-windows-amd64.exe install --project C:\w
 
 外部技能由用户自行安装。部分入口还会引用其他技能、文件或专用工具，例如 `grill-me` 需要 `grilling`。缺少必需条件时应说明并暂停相应步骤。核心版和下方的精选扩展包都不包含完整的第三方工具链。
 
-**仅当需要下表中的九个额外命令时**，下载扩展版 `oh-my-vibe-slim-1.7.1-with-packs-offline.zip` 及校验文件。将 `OMV` 指向扩展版压缩包中的安装器。运行 `"$OMV" version` 可查看版本类型。安装目标与上次相同。
+**仅当需要下表中的九个额外命令时**，下载扩展版 `oh-my-vibe-slim-1.8.0-with-packs-offline.zip` 及校验文件。将 `OMV` 指向扩展版压缩包中的安装器。运行 `"$OMV" version` 可查看版本类型。安装目标与上次相同。
 
 ```sh
 "$OMV" install --project "$PROJECT" --with all
@@ -172,7 +182,7 @@ Windows PowerShell 示例为 `./bin/omv-windows-amd64.exe install --project C:\w
 
 ### 不运行安装器
 
-将 `payload/plugins/omv/` 整个目录复制到项目的 `.vibe/plugins/omv/`。需要主代理时，再将 `payload/agents/omv.toml` 复制到 `.vibe/agents/omv.toml`。先创建缺失的父目录，遇到重名文件时停止。手动安装扩展版中的可选包时，还需将相应 `extras/<包名>/` 下的 `skills` 和 `licenses` 合并到 `.vibe/plugins/omv/` 中，保留已有文件。手动安装没有安装记录，后续更新和卸载也需手动完成，卸载时只移除这两份副本。
+将 `payload/plugins/omv/` 整个目录复制到项目的 `.vibe/plugins/omv/`。需要主代理时，再将 `payload/agents/` 中的 `omv.toml` 和 `omv-inspect.toml` 复制到 `.vibe/agents/`。先创建缺失的父目录，遇到重名文件时停止。手动安装扩展版中的可选包时，还需将相应 `extras/<包名>/` 下的 `skills` 和 `licenses` 合并到 `.vibe/plugins/omv/` 中，保留已有文件。手动安装没有安装记录，后续更新和卸载也需手动完成，卸载时只移除手动复制的文件。
 
 ## 上下文窗口
 
@@ -199,7 +209,7 @@ vibe --agent omv
 ```
 
 - 可用 `install --context 256k --context oracle=128k` 限制工作窗口，已知的更小模型上限优先。K 和 M 按十进制计算，也可以传入 `262144` 等精确值。`--context oracle=auto` 只清除一个角色的上限。`doctor` 预览本地基础档，运行时以实际会话为准。
-- 自动模式在插件内安装独立程序和 `pre_agent` 钩子。1.7.1 将启动超时上限调至 10 秒。升级请用新版安装器对原目标运行 `install`，然后开启新会话。钩子收到 Vibe 提供的事件，按需读取本机配置和本轮或父会话的 `listing-summary.json`。不保存用户输入，不读取会话日志正文，不联网。普通主代理仅在显式使用 OMV 核心工作流时收到预算。无法读取会话信息时退回本地配置，钩子不可用时使用 128K 文本预案。
+- 自动模式在插件内安装独立程序和 `pre_agent` 钩子。启动超时上限为 10 秒。升级请用新版安装器对原目标运行 `install`，然后开启新会话。钩子收到 Vibe 提供的事件，按需读取本机配置和本轮或父会话的 `listing-summary.json`。不保存用户输入，不读取会话日志正文，不联网。普通主代理仅在显式使用 OMV 核心工作流时收到预算。无法读取会话信息时退回本地配置，钩子不可用时使用 128K 文本预案。
 - macOS 和 Linux 上的钩子会引用本机程序的绝对路径。请勿把机器相关文件提交到共享仓库。项目移动后重新运行安装器。若只允许文本插件，可用 `install --mode static`，该模式在安装时固定预算，保留 1.2 的按别名压缩策略。手动复制文件时使用 128K 档。
 
 ## 模型与维护
@@ -213,7 +223,7 @@ vibe --agent omv
 ```
 
 - 首次安装加 `--plugin-only` 可保留原主代理，只安装插件。若要增减主代理，请先卸载。升级时直接运行新版的 `install`，会保留模型选择。可先用 `install --dry-run` 检查冲突。
-- 启用时安装器管理 Vibe 目录下的 `plugins/omv/`、可选的 `agents/omv.toml` 和安装记录 `.omv-slim.json`。不会改动用户的 `config.toml`、凭据、批准策略和其他插件。遇到本地修改会停止，请先备份改动并恢复原安装文件。迁移时请保留安装记录。
+- 启用时安装器管理 Vibe 目录下的 `plugins/omv/`、可选的 `agents/omv.toml`、`agents/omv-inspect.toml` 和安装记录 `.omv-slim.json`。不会改动用户的 `config.toml`、凭据、批准策略和其他插件。遇到本地修改会停止，请先备份改动并恢复原安装文件。迁移时请保留安装记录。
 - `doctor` 校验本地文件，不启动 Vibe。若安装被强制打断，请先确认没有其他安装进程，检查 `.omv-stage-*` 目录中的备份，必要时恢复文件，再移除空的 `.omv-slim.lock` 目录。
 
 ## 工作方式与限制

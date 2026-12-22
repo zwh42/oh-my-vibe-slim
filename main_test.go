@@ -62,7 +62,7 @@ func TestLifecycle(t *testing.T) {
 	execute(t, dir, "install", "--mode", "static")
 	execute(t, dir, "doctor")
 	want, err := render(false, nil)
-	if err != nil || len(want) != 9 {
+	if err != nil || len(want) != 10 {
 		t.Fatal(err, len(want))
 	}
 	for name, expected := range want {
@@ -76,7 +76,7 @@ func TestLifecycle(t *testing.T) {
 	execute(t, dir, "uninstall", "--dry-run")
 	execute(t, dir, "doctor")
 	execute(t, dir, "uninstall")
-	for _, name := range roots(false) {
+	for _, name := range record(want, false, nil).roots() {
 		missing(t, filepath.Join(base, name))
 	}
 	for _, p := range unrelated {
@@ -201,14 +201,14 @@ func TestSymlinks(t *testing.T) {
 }
 
 func TestRollback(t *testing.T) {
-	for fail := 1; fail <= 6; fail++ {
+	for fail := 1; fail <= 8; fail++ {
 		dir := t.TempDir()
 		execute(t, dir, "install")
 		base := filepath.Join(dir, ".vibe")
 		files, _ := render(false, aliases{"omv": "other"})
 		files[receipt] = []byte("staged")
 		calls := 0
-		err := replace(base, false, false, files, func(from, to string) error {
+		err := replace(base, record(files, false, nil), files, func(from, to string) error {
 			calls++
 			if calls == fail {
 				return errors.New("simulated I/O failure")
@@ -306,7 +306,7 @@ func TestToggleRollback(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for fail := 1; fail <= 4; fail++ {
+		for fail := 1; fail <= len(before.roots())+1; fail++ {
 			n := 0
 			err := toggle(base, before, func(from, to string) error {
 				n++

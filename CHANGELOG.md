@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.8.0 · Candidate
+
+- Add the optional `vibe --agent omv-inspect` profile to full installs. Review files or supplied patches with restricted tools. Plugin-only installs keep the current primary agent.
+- Record execution and acceptance separately for each requirement. Stop an unchanged approach after two equivalent failures. Check uncertain effects before retrying. These decisions remain workflow guidance.
+- Keep Swarm exclusive to an explicit leading `/omv:swarm` for one request. Cover inline references, combined workflows and resumed sessions.
+- Rerun the installer on the original target, run `doctor` and start a fresh session. Existing unmanaged inspector files block the upgrade.
+
 ## 1.7.1 · 2026-12-21
 
 - Add manual-only `/omv:swarm` for independent investigations and a single verified result. Start the request with the command. Automatic routing stays unchanged.

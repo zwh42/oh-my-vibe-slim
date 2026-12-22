@@ -35,7 +35,7 @@ For user scope replace the project pair with `--user` in every command. On Power
 - One tool-capable session model covers all roles. On a fresh install, omit `--model` and keep automatic per-turn budgets unless the user requests overrides. For a separate reviewer or writer ask for an existing Vibe **alias** only if needed. Add `--model oracle=review`, `--model fixer=code` or `--model omv=lead` with actual aliases and preview again. A blank alias such as `--model oracle=` restores inheritance.
 - For each distinct model with `unknown: true`, ask once. **“What context window does this model actually support in tokens? For example 256k, 262144 or 1m. If unsure, I can leave it automatic with a 128K fallback.”** Skip inherited roles. A fallback is an estimate. If the user accepts automatic sizing, omit `--context`. On upgrade, omit flags to retain prior choices.
 - Use `--context 256k` for the primary role or repeat `--context oracle=128k` and `--context fixer=64k` as needed. These are working limits. A smaller detected window wins. Decimal K/M or exact integers from 16,000 to 100,000,000 are accepted. Use `--context auto` only to clear all saved limits, or `--context oracle=auto` to clear one.
-- Leave `--mode auto` for per-turn adjustment. Use `--mode static` when the target cannot run hooks. A fresh `--plugin-only` install omits the OMV primary agent. Never switch scope or remove a prior installation silently.
+- Leave `--mode auto` for per-turn adjustment. Use `--mode static` when the target cannot run hooks. A fresh `--plugin-only` install omits both OMV primary agents. Never switch scope or remove a prior installation silently.
 - The core needs no other skills. If previous OMV packs are detected, use the with-packs edition to retain them. Only use `--with none` if the user requests removal of those managed copies. Leave independently installed skills untouched.
 
 ## 4. Apply and verify
@@ -50,7 +50,7 @@ Example for a project using the session model and automatic budgets.
 "$OMV" doctor --project "$PROJECT"
 ```
 
-Report the verified path, edition, commands, resolved budgets and remaining caveats. For a full install start a new session in the project with `vibe --agent omv`. For plugin-only use the existing primary agent. Check `/plugins`, `/hooks` in auto mode, and `/omv:auto Explain the test entry point without editing` when session testing is authorized. `doctor` only verifies local files. Never claim a live model test from its output.
+Report the verified path, edition, commands, resolved budgets and remaining caveats. For a full install start a new session in the project with `vibe --agent omv`. For restricted file and patch review use a fresh `vibe --agent omv-inspect` session. It shares the omv model settings. Check `inspect_agent` in the preview. Stop if an existing inspector file conflicts during upgrade. For plugin-only use the existing primary agent. Check `/plugins`, `/hooks` in auto mode, and `/omv:auto Explain the test entry point without editing` when session testing is authorized. `doctor` only verifies local files. Never claim a live model test from its output.
 
 The recommended entry remains `/omv:auto`. Only run `/omv:swarm` when the user explicitly starts a request with it. Never enable it during setup or verification. Reinstall on the same target and start a new session to pick up the 10-second hook deadline.
 

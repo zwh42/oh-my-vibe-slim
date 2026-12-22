@@ -31,6 +31,7 @@ const (
 	minVibeVersion = "3.2.7"
 	plugin         = "plugins/omv"
 	primary        = "agents/omv.toml"
+	inspector      = "agents/omv-inspect.toml"
 	receipt        = ".omv-slim.json"
 )
 
@@ -59,7 +60,7 @@ or ~/.vibe. No network access, dependencies, or edits to config.toml.
 
 Install options:
   --with PACKS          ` + packHelp + `
-  --plugin-only         Omit the optional omv primary agent on a fresh install.
+  --plugin-only         Omit both primary agents on a fresh install.
   --model ROLE=ALIAS    Use a configured Vibe model (omv, oracle, fixer).
                         Repeat for more roles. ROLE= restores inheritance.
   --mode auto|static    Adjust per turn (default) or freeze at install time.
@@ -93,7 +94,7 @@ func render(only bool, models aliases) (map[string][]byte, error) {
 			return err
 		}
 		name := strings.TrimPrefix(path, "payload/")
-		if only && name == primary {
+		if only && (name == primary || name == inspector) {
 			return nil
 		}
 		files[name], err = bundle.ReadFile(path)
@@ -109,7 +110,11 @@ func render(only bool, models aliases) (map[string][]byte, error) {
 		}
 		// JSON string escapes for printable aliases are also valid TOML basic strings.
 		quoted, _ := json.Marshal(value)
-		files[path] = append([]byte("active_model = "+string(quoted)+"\n"), files[path]...)
+		prefix := "active_model = " + string(quoted) + "\n"
+		files[path] = append([]byte(prefix), files[path]...)
+		if role == "omv" {
+			files[inspector] = append([]byte(prefix), files[inspector]...)
+		}
 	}
 	return files, nil
 }
@@ -154,7 +159,7 @@ func runCommand(args []string, out io.Writer, preview *installPlan) (result erro
 	var explicit bool
 	if cmd == "install" {
 		flags.BoolVar(&asJSON, "json", false, "structured preview")
-		flags.BoolVar(&only, "plugin-only", false, "omit primary agent")
+		flags.BoolVar(&only, "plugin-only", false, "omit both primary agents")
 		flags.Func("mode", "budget mode", func(value string) error {
 			if value != "auto" && value != "static" {
 				return errors.New("expected auto or static")
@@ -257,7 +262,7 @@ func runCommand(args []string, out io.Writer, preview *installPlan) (result erro
 			fmt.Fprintln(out, "Would remove the verified OMV installation.")
 			return nil
 		}
-		if err := replace(base, prev.PluginOnly, prev.Disabled, nil, os.Rename); err != nil {
+		if err := replace(base, prev, nil, os.Rename); err != nil {
 			return err
 		}
 		cleanup = prev.Created
@@ -270,7 +275,7 @@ func runCommand(args []string, out io.Writer, preview *installPlan) (result erro
 			fmt.Fprintf(out, "Already %sd. No changes made.\n", cmd)
 			return nil
 		}
-		if err := checkVacant(base, prev.PluginOnly, disabled); err != nil {
+		if err := checkVacant(base, prev.roots(), disabled); err != nil {
 			return err
 		}
 		if dry {
@@ -336,7 +341,7 @@ func runCommand(args []string, out io.Writer, preview *installPlan) (result erro
 	if preview != nil {
 		*preview = installPlan{
 			Version: version(), Edition: edition, VibeCLI: minVibeVersion, Directory: base,
-			Scope: "project", Mode: mode, PluginOnly: only, Models: models, Contexts: manual,
+			Scope: "project", Mode: mode, PluginOnly: only, InspectAgent: !only, Models: models, Contexts: manual,
 			Packs: append([]string{}, selected...), Roles: map[string]windowPreview{},
 		}
 		if *user {
@@ -361,10 +366,15 @@ func runCommand(args []string, out io.Writer, preview *installPlan) (result erro
 	} else {
 		fmt.Fprintln(out, "Core skills only.")
 	}
-	if prev == nil {
-		if err := checkVacant(base, only, false); err != nil {
-			return err
+	// New roots on upgrade are unowned until the transaction succeeds.
+	var additions []string
+	for _, root := range next.roots() {
+		if prev == nil || !slices.Contains(prev.roots(), root) {
+			additions = append(additions, root)
 		}
+	}
+	if err := checkVacant(base, additions, false); err != nil {
+		return err
 	}
 	same := prev != nil && prev.Version == next.Version && maps.Equal(prev.Files, next.Files) && maps.Equal(prev.Contexts, next.Contexts)
 	if same && mode == "auto" {
@@ -426,7 +436,7 @@ func runCommand(args []string, out io.Writer, preview *installPlan) (result erro
 			return err
 		}
 		files[receipt] = append(data, '\n')
-		if err := replace(base, only, false, files, os.Rename); err != nil {
+		if err := replace(base, next, files, os.Rename); err != nil {
 			return err
 		}
 		cleanup = createdDirs{}
@@ -436,6 +446,7 @@ func runCommand(args []string, out io.Writer, preview *installPlan) (result erro
 		fmt.Fprintln(out, "Start a new Vibe session.")
 	} else {
 		fmt.Fprintln(out, "Start a new session: vibe --agent omv")
+		fmt.Fprintln(out, "Restricted inspection: vibe --agent omv-inspect")
 	}
 	fmt.Fprintln(out, "Try /omv:auto followed by your task.")
 	return nil
@@ -454,7 +465,7 @@ func warnOtherScope(out io.Writer, base string, user bool) {
 	if err != nil || dir == base {
 		return
 	}
-	for _, name := range []string{plugin + "/plugin.json", primary} {
+	for _, name := range []string{plugin + "/plugin.json", primary, inspector} {
 		if _, err := os.Lstat(filepath.Join(dir, name)); err == nil {
 			fmt.Fprintf(out, "Note: another OMV path exists at %s scope (%s). It may still load. Check /plugins in a fresh session.\n", scope, dir)
 			return

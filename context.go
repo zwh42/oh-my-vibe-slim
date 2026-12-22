@@ -162,6 +162,10 @@ func thresholds(c vibeSettings, roles map[string]roleBudget, models aliases, use
 }
 
 func budgetLine(role string, roles map[string]roleBudget) string {
+	if role == "inspect" {
+		b := roles["omv"]
+		return fmt.Sprintf("OMV budget (%s tier). Work locally. Read focused excerpts. Aim for %d tokens per finding.", b.tier, b.reply)
+	}
 	b := roles[role]
 	if role != "omv" {
 		return fmt.Sprintf("OMV budget (%s tier). Read focused excerpts. Aim for a report within %d tokens. Retain blockers, evidence and required fields.", b.tier, b.reply)
@@ -216,6 +220,9 @@ func configure(files map[string][]byte, base string, user, only bool, models ali
 			continue
 		}
 		role := "omv"
+		if path == inspector {
+			role = "inspect"
+		}
 		if path == roleFiles["fixer"] {
 			role = "fixer"
 		}
@@ -244,7 +251,9 @@ func configure(files map[string][]byte, base string, user, only bool, models ali
 	}
 	for _, alias := range slices.Sorted(maps.Keys(native)) {
 		q, _ := json.Marshal(alias)
-		files[primary] = fmt.Appendf(files[primary], "\n[[models]]\nalias = %s\nauto_compact_threshold = %d\n", q, native[alias])
+		for _, agent := range []string{primary, inspector} {
+			files[agent] = fmt.Appendf(files[agent], "\n[[models]]\nalias = %s\nauto_compact_threshold = %d\n", q, native[alias])
+		}
 	}
 	return nil
 }

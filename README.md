@@ -12,7 +12,17 @@
 
 Each line is a separate request. The model chooses a workflow. Questions, plans and reviews stay read-only. Changes require clear intent. You can still select `/omv:plan`, `/omv:deepwork` or `/omv:review` explicitly. Read-only limits still apply when combining skills. Use host permissions to enforce them.
 
+### Restricted inspection
+
+After a full install, start a fresh session with `vibe --agent omv-inspect`. Ask for a review of files or a supplied patch. Without a baseline, findings describe the current files only. The profile shares the omv model and budget settings. A plugin-only install omits both primary agents.
+
+Vibe limits the profile to reading files, search, skills and questions where available. Its tool menu can still show write tools. Tests cover denied edits, shell commands, background starts, programmatic writes, a local MCP tool and writes from a spawned Fixer. Delegation can still start. Existing hooks, user commands, session storage and changes of agent or permissions are outside this boundary. Check the active profile after resuming. Ordinary slash commands do not switch profiles.
+
 ### How work proceeds
+
+Report each ID with the action and exit or stop reason, then expected vs observed behavior, evidence and a verdict. Use **verified**, **failed**, **inspected**, **unverified** or **stale**. An interrupted worker can supply a lead. The coordinator checks it before claiming success.
+
+After two equivalent failures on an unchanged item, stop that approach, even across different tools. Change the hypothesis or report the blocker. Check uncertain effects before any retry. Changed inputs allow a fresh check. These are instructions for the model. OMV does not track tool calls on disk or enforce CI verdicts.
 
 - **Scope.** Check the code and tests before asking one question that affects acceptance. Reuse existing interviews and plans.
 - **Evidence.** Number the requirements. Compare equivalent checks before and after editing. Separate new, existing and resolved issues. Without a baseline, report current findings only. Give expected and observed outcomes with commands or file references. Failed tests, skipped runs, zero cases and stale results do not count as passes.
@@ -39,7 +49,7 @@ Close sessions using OMV. From the project root run the command you need with th
 "$OMV" uninstall   # Remove either an active or a disabled install
 ```
 
-- Disable parks the plugin and optional primary agent at `.omv-slim-plugin` and `.omv-slim-agent` in the selected Vibe directory. Check local state with `doctor`. Enable before upgrading. Check `/plugins` and `/hooks` in a fresh default Vibe session. Running sessions retain their hooks. Disabling a project copy may reveal a user copy.
+- Disable parks the plugin and any managed agents at `.omv-slim-plugin`, `.omv-slim-agent` and `.omv-slim-inspect` in the selected Vibe directory. Check local state with `doctor`. Enable before upgrading. Check `/plugins` and `/hooks` in a fresh default Vibe session. Running sessions retain their hooks. Disabling a project copy may reveal a user copy.
 - Removal deletes verified managed files, parked copies, the receipt and recorded directories that are still empty. It preserves existing directories, legacy directories of unknown origin, user content and Vibe's shared session snapshots. Remove manual copies by hand.
 
 ## Install with an agent
@@ -101,7 +111,7 @@ PROJECT="$HOME/Projects/my-app"
 
 If a previous OMV installation enabled optional packs, run the core installer with `install --with none` to remove only OMV-managed copies. The installer stops before changing files if you omit that choice. To retain those packs, upgrade with the separate `with-packs` edition. Both editions preserve model and context choices.
 
-Download **oh-my-vibe-slim-1.7.1-offline.zip** and its **.sha256** file from Releases. GitHub's auto-generated source archives omit the executables. Transfer both files to the target machine. On macOS run `shasum -a 256 -c oh-my-vibe-slim-1.7.1-offline.zip.sha256` before extracting. On Linux use `sha256sum -c`. On Windows compare `Get-FileHash` with the checksum. The extracted archive also includes per-file SHA256SUMS.
+Download **oh-my-vibe-slim-1.8.0-offline.zip** and its **.sha256** file from Releases. GitHub's auto-generated source archives omit the executables. Transfer both files to the target machine. On macOS run `shasum -a 256 -c oh-my-vibe-slim-1.8.0-offline.zip.sha256` before extracting. On Linux use `sha256sum -c`. On Windows compare `Get-FileHash` with the checksum. The extracted archive also includes per-file SHA256SUMS.
 
 | Platform | Apple Silicon or ARM64 | Intel or AMD x64 |
 | --- | --- | --- |
@@ -140,7 +150,7 @@ If listed as `/pstack:poteto-mode` or `/superpowers:test-driven-development`, us
 
 Install external skills separately. Some require supporting skills, files or host-specific tools. For example, `grill-me` needs `grilling`. Report missing prerequisites and pause dependent steps. Neither edition bundles the full third-party toolchains.
 
-**Optional offline adaptations.** Only if you want the nine extra commands below, download `oh-my-vibe-slim-1.7.1-with-packs-offline.zip` and its checksum. Use the installer from that archive in place of the core executable. Check the edition with `"$OMV" version`. Select the same installation target as before.
+**Optional offline adaptations.** Only if you want the nine extra commands below, download `oh-my-vibe-slim-1.8.0-with-packs-offline.zip` and its checksum. Use the installer from that archive in place of the core executable. Check the edition with `"$OMV" version`. Select the same installation target as before.
 
 ```sh
 "$OMV" install --project "$PROJECT" --with all
@@ -168,7 +178,7 @@ Start a fresh session. Each line below is an independent example.
 
 ### Manual installation
 
-Copy `payload/plugins/omv/` into the project's `.vibe/plugins/omv/`. Optionally copy `payload/agents/omv.toml` into `.vibe/agents/omv.toml`. Create missing parents, stop on name conflicts and leave the files in place. Remove only those copies to uninstall. In the optional archive, for each requested pack also merge its `extras/<pack>/skills` and `licenses` directories into `.vibe/plugins/omv/` without replacing existing files. Manual installations have no receipt and must be managed manually.
+Copy `payload/plugins/omv/` into the project's `.vibe/plugins/omv/`. Optionally copy `omv.toml` and `omv-inspect.toml` from `payload/agents/` into `.vibe/agents/`. Create missing parents, stop on name conflicts and leave the files in place. Remove only those copies to uninstall. In the optional archive, for each requested pack also merge its `extras/<pack>/skills` and `licenses` directories into `.vibe/plugins/omv/` without replacing existing files. Manual installations have no receipt and must be managed manually.
 
 ## Context windows
 
@@ -192,7 +202,7 @@ From the project root, use the following command once to upgrade an older instal
 vibe --agent omv
 ```
 
-For optional caps use `install --context 256k --context oracle=128k`. Auto mode includes a local helper executable. Upgrading to 1.7.1 extends the launch deadline to 10 seconds. Run the updated installer on the original target and start a fresh session. Keep the generated files local and rerun the installer if you move the project. For a text-only installation use `install --mode static`. Static mode freezes budgets at install time and retains the 1.2 per-alias compaction settings. Manual file copies use the 128K fallback.
+For optional caps use `install --context 256k --context oracle=128k`. Auto mode includes a local helper executable. The launch deadline is 10 seconds. Run the updated installer on the original target and start a fresh session. Keep the generated files local and rerun the installer if you move the project. For a text-only installation use `install --mode static`. Static mode freezes budgets at install time and retains the 1.2 per-alias compaction settings. Manual file copies use the 128K fallback.
 
 ## Models and maintenance
 
@@ -205,8 +215,8 @@ Use `--model` only to assign a different model to a role. Replace the example na
 ```
 
 - `--model omv=ALIAS` selects the primary model. An empty value restores inheritance. Vibe validates model availability when starting the session.
-- `install --plugin-only` omits the primary agent. Uninstall first to add or remove the primary agent. Rerun `install` to upgrade, retaining model choices. Use `install --dry-run` to check conflicts first.
-- While enabled, the installer manages `plugins/omv/`, optional `agents/omv.toml` and `.omv-slim.json` under the selected Vibe directory. It leaves `config.toml`, credentials, approvals and other plugins alone. It refuses modified or unmanaged files. Back up local edits and restore the original managed files before retrying. Keep the receipt with managed installations.
+- `install --plugin-only` omits both primary agents. Uninstall first to add or remove these profiles. Rerun `install` to upgrade, retaining model choices. Use `install --dry-run` to check conflicts first.
+- While enabled, the installer manages `plugins/omv/`, optional `agents/omv.toml` and `agents/omv-inspect.toml`, and `.omv-slim.json` under the selected Vibe directory. It leaves `config.toml`, credentials, approvals and other plugins alone. It refuses modified or unmanaged files. Back up local edits and restore the original managed files before retrying. Keep the receipt with managed installations.
 - `doctor` checks local integrity against this bundle. It does not launch Vibe. If interrupted, ensure no installer is active, inspect any `.omv-stage-*` backups, recover files as needed and remove the empty `.omv-slim.lock` directory before retrying.
 
 ## Design and limits
@@ -227,7 +237,7 @@ From a source checkout use Go 1.24+ and Python 3.12+ with the vendored Go TOML p
 go test ./...
 go vet ./...
 python3 scripts/release.py
-python3 tests/offline.py dist/oh-my-vibe-slim-1.7.1-offline.zip
+python3 tests/offline.py dist/oh-my-vibe-slim-1.8.0-offline.zip
 go build -o dist/omv .
 python3 tests/integration.py
 ```

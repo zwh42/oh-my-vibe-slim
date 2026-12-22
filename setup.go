@@ -40,6 +40,7 @@ type installPlan struct {
 	Scope         string                   `json:"scope"`
 	Directory     string                   `json:"directory"`
 	Mode          string                   `json:"mode"`
+	InspectAgent  bool                     `json:"inspect_agent"`
 	PluginOnly    bool                     `json:"plugin_only"`
 	Packs         []string                 `json:"packs"`
 	Models        aliases                  `json:"model_overrides"`
@@ -97,6 +98,9 @@ func showPlan(out io.Writer, plan installPlan, tr func(string, string) string) {
 	}
 	if plan.SettingsError {
 		fmt.Fprintln(out, tr("Vibe settings unreadable. Using fallback or manual limits.", "无法读取 Vibe 配置，将使用保守档或手动上限。"))
+	}
+	if plan.InspectAgent {
+		fmt.Fprintln(out, tr("Primary agents: omv and omv-inspect.", "主代理包含 omv 和 omv-inspect。"))
 	}
 	if plan.PluginOnly {
 		fmt.Fprintln(out, tr("Plugin only, keeping the existing primary agent.", "仅安装插件，沿用现有主代理。"))

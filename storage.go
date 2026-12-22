@@ -59,10 +59,14 @@ func checkDirs(base string) error {
 }
 
 // Only these fixed paths are moved. A receipt never supplies a destination.
-func roots(only bool) []string {
+func (i *installation) roots() []string {
 	names := []string{plugin}
-	if !only {
+	if !i.PluginOnly {
 		names = append(names, primary)
+		// Pre-1.8 installations do not own the inspector.
+		if i.Files[inspector] != "" {
+			names = append(names, inspector)
+		}
 	}
 	return append(names, receipt)
 }
@@ -74,13 +78,15 @@ func location(name string, disabled bool) string {
 			return ".omv-slim-plugin"
 		case primary:
 			return ".omv-slim-agent"
+		case inspector:
+			return ".omv-slim-inspect"
 		}
 	}
 	return name
 }
 
-func checkVacant(base string, only bool, disabled bool) error {
-	for _, root := range roots(only) {
+func checkVacant(base string, names []string, disabled bool) error {
+	for _, root := range names {
 		if root == receipt {
 			continue
 		}
@@ -141,7 +147,7 @@ func inspect(base string) (*installation, error) {
 		}
 	}
 	seen := map[string]string{}
-	for _, root := range roots(prev.PluginOnly) {
+	for _, root := range prev.roots() {
 		if root == receipt {
 			continue
 		}
@@ -229,7 +235,7 @@ func transaction(base string, apply func(string, renameFunc) error, rename renam
 	return apply(stage, transfer)
 }
 
-func replace(base string, only, disabled bool, files map[string][]byte, rename renameFunc) error {
+func replace(base string, layout *installation, files map[string][]byte, rename renameFunc) error {
 	return transaction(base, func(stage string, transfer renameFunc) error {
 		incoming := filepath.Join(stage, "new")
 		for name, data := range files {
@@ -250,8 +256,8 @@ func replace(base string, only, disabled bool, files map[string][]byte, rename r
 				}
 			}
 		}
-		for _, name := range roots(only) {
-			dest := filepath.Join(base, location(name, disabled))
+		for _, name := range layout.roots() {
+			dest := filepath.Join(base, location(name, layout.Disabled))
 			if _, err := os.Lstat(dest); err == nil {
 				if err := transfer(dest, filepath.Join(stage, "old", name)); err != nil {
 					return err
@@ -288,7 +294,7 @@ func toggle(base string, prev *installation, rename renameFunc) error {
 		if err := os.WriteFile(incoming, append(data, '\n'), 0600); err != nil {
 			return err
 		}
-		for _, name := range roots(prev.PluginOnly) {
+		for _, name := range prev.roots() {
 			if name == receipt {
 				continue
 			}

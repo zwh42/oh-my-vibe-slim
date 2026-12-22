@@ -88,7 +88,7 @@ func (t turn) explicitSwarm() bool {
 
 func (t turn) role() string {
 	switch t.Agent {
-	case "omv":
+	case "omv", "omv-inspect":
 		return "omv"
 	case "omv:fixer":
 		return "fixer"
@@ -215,7 +215,7 @@ func turnBudget(t turn, p policy) string {
 	}
 	models := aliases{}
 	maps.Copy(models, p.Models)
-	if t.Agent != "omv" && role == "omv" {
+	if t.Agent != "omv" && t.Agent != "omv-inspect" && role == "omv" {
 		delete(models, "omv")
 	}
 	self := t.index(t.Session)
@@ -238,12 +238,15 @@ func turnBudget(t turn, p policy) string {
 		b.reply = min(main.reply, b.reply)
 		roles[r] = b
 	}
+	if t.Agent == "omv-inspect" {
+		role = "inspect"
+	}
 	line := strings.Replace(budgetLine(role, roles), "OMV budget", "OMV turn budget", 1)
 	if role == "omv" && t.explicitSwarm() {
 		line += " OMV verified the leading /omv:swarm command for this turn only. Use it only with its supplied skill."
 	}
 	// Leave a copyable checkpoint before compaction without persisting session data.
-	if role == "omv" && used >= main.window/2 {
+	if (role == "omv" || role == "inspect") && used >= main.window/2 {
 		line += " For unfinished work, leave a short handoff in chat now: scope, decisions, paths, evidence by ID, pending effects and next check. On resume recheck files and writer status before acting."
 	}
 	return line

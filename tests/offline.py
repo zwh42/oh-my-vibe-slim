@@ -79,7 +79,7 @@ def run(archive):
             )
         payload = {p[8:]: z.read(prefix + p) for p in entries if p.startswith("payload/")}
         verify(
-            len(payload) == 9
+            len(payload) == 10
             and all((ROOT / "payload" / name).read_bytes() == b for name, b in payload.items()),
             "portable payload matches source",
         )
@@ -119,6 +119,7 @@ def run(archive):
         plan = json.loads(omv("install", *target, "--dry-run", "--json").stdout)
         verify(
             plan["directory"] == str(project / ".vibe")
+            and plan["inspect_agent"]
             and plan["roles"]["omv"]["unknown"]
             and not plan["roles"]["oracle"]["unknown"]
             and plan["would_change"],

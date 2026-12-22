@@ -89,6 +89,7 @@ def exercise(base, old, new, packs, user, static, remove_disabled):
     if not (
         plan["previous_version"] == old[1]
         and plan["version"] == version
+        and plan["inspect_agent"] == (not user)
         and plan["would_change"]
         and snapshot(base) == before
     ):
@@ -100,6 +101,7 @@ def exercise(base, old, new, packs, user, static, remove_disabled):
     if not (
         saved["version"] == version
         and saved["plugin_only"] == user
+        and (root / "agents/omv-inspect.toml").exists() == (not user)
         and saved["models"] == {"oracle": "local-review"}
         and saved["contexts"] == {"omv": 64000}
         and saved["mode"] == ("static" if static else "auto")
@@ -122,6 +124,7 @@ def exercise(base, old, new, packs, user, static, remove_disabled):
             if (
                 "disabled" not in status
                 or plugin.exists()
+                or (root / "agents/omv-inspect.toml").exists()
                 or (not user and (root / "agents/omv.toml").exists())
             ):
                 raise RuntimeError("Active paths remain after disable")

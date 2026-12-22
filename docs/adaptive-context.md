@@ -1,6 +1,6 @@
 # Adaptive context in Oh My Vibe Slim
 
-OMV 1.7.1 adjusts the amount of work handed to agents at the start of each turn. The default mode is `auto`. The minimum supported version is Mistral Vibe CLI 3.2.7. Vibe handles conversation compaction and the provider's actual input limit.
+OMV adjusts the amount of work handed to agents at the start of each turn. The default mode is `auto`. The minimum supported version is Mistral Vibe CLI 3.2.7. Vibe handles conversation compaction and the provider's actual input limit.
 
 ## Start here
 
@@ -25,7 +25,7 @@ In a trusted project, open `/hooks` and look for `omv:context`. Try `/omv:auto E
 
 ## What changes during a session
 
-A [Vibe pre_agent hook](https://docs.mistral.ai/vibe/code/cli/hooks) runs before the model sees a turn. For the OMV primary agent, Fixer and Oracle it adds short, numeric instructions. When using another primary agent, OMV adds them only for an explicit `/omv:auto`, `/omv:plan`, `/omv:deepwork` or `/omv:review` request. For `/omv:swarm`, the hook confirms only a leading command on the current user turn, outside any child session. It never promotes a mention in prose to a Swarm request. You can keep using your existing skills, including pstack, Matt Pocock and Ponytail.
+A [Vibe pre_agent hook](https://docs.mistral.ai/vibe/code/cli/hooks) runs before the model sees a turn. For both OMV primary agents, Fixer and Oracle it adds short, numeric instructions. When using another primary agent, OMV adds them only for an explicit `/omv:auto`, `/omv:plan`, `/omv:deepwork` or `/omv:review` request. For `/omv:swarm`, the hook confirms only a leading command on the current user turn, outside any child session. It never promotes a mention in prose to a Swarm request. You can keep using your existing skills, including pstack, Matt Pocock and Ponytail.
 
 | Model window in tokens | Max concurrent readers | Target tokens per brief | Target tokens per result |
 | --- | ---: | ---: | ---: |
@@ -34,6 +34,8 @@ A [Vibe pre_agent hook](https://docs.mistral.ai/vibe/code/cli/hooks) runs before
 | 256,000–511,999 | 2 | 2,048 | 1,024 |
 | 512,000–999,999 | 3 | 4,096 | 1,536 |
 | 1,000,000 and above | 4 | 6,144 | 2,048 |
+
+The restricted `omv-inspect` profile shares the omv model and context settings. Its own budget suggests a length per finding and asks it to work locally. It receives no Swarm confirmation.
 
 A large window alone gives no reason to start more agents. Start with one task and one check. If you have one model, let all roles inherit it and pass only the paths, excerpts and expected result for the current step. Parallel reads are optional and only useful for independent questions.
 
