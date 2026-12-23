@@ -24,9 +24,11 @@ Plugin 自动预算新增非严格 post_agent 钩子。只有显式选择私有�
 
 macOS arm64 的 3.2.7 和 3.2.9 各运行核心与扩展版真实 CLI 回环集成，分别通过 82 和 86 项，包括独立技能、受限工具、显式 Swarm、压缩、停用、恢复及卸载。两版通过 Go vet、race、断网 ZIP 验收和 32 组原位升级组合。两套 Linux 包逐文件校验，核对两种架构的 ELF 程序头无 INTERP、DYNAMIC。另见[真实模型对照](2026-12-23-real-1.12.0.md)。
 
+[原生 Linux 首轮验证记录](https://github.com/zwh42/oh-my-vibe-slim/actions/runs/51369036552)覆盖 amd64 和 arm64、两种发行包及两个 Vibe 版本。[发布工作流](https://github.com/zwh42/oh-my-vibe-slim/actions/workflows/ci.yml)在标签上复验，任一组合未通过均阻止发布。
+
 ## Limitations
 
-原生 Linux 验收以[发布工作流](https://github.com/zwh42/oh-my-vibe-slim/actions/workflows/ci.yml)中同一提交的 8 项矩阵结果为准，覆盖 amd64 和 arm64、两种发行包及两个 Vibe 版本。任何一项未通过均阻止发布。真实模型实验使用隔离的本机 Vibe 与合成数据，未接入工作环境的私有宿主。无插件示例需要宿主选择事实并发送精简信息。模型可能漏写、误写交接，宿主必须独立检查证据。
+真实模型实验使用隔离的本机 Vibe 与合成数据，未接入工作环境的私有宿主。无插件示例需要宿主选择事实并发送精简信息。模型可能漏写、误写交接，宿主必须独立检查证据。
 
 ## References
 
@@ -35,8 +37,8 @@ macOS arm64 的 3.2.7 和 3.2.9 各运行核心与扩展版真实 CLI 回环集�
 - [OpenCode Slim](https://github.com/alvinunreal/oh-my-opencode-slim/tree/0ca01f2220915d67395327a9ea90cb33391577e3) 保留本地单模型执行，不依赖供应商切换。
 - [Oh My ClaudeCode](https://github.com/Yeachan-Heo/oh-my-claudecode/tree/6c8b573ac5ce7a338b16363cd9d90245138b3f27) 将路由、文件变化与外部验收分开计分。
 - [Oh My Codex](https://github.com/Yeachan-Heo/oh-my-codex/tree/b0b8412223a6e0bbe07806d626148884837b849f) 保留未核实状态。跳过轮询服务。
-- [Oh My Pi](https://github.com/can1357/oh-my-pi/tree/912419108bb751b029b32ab9094f8d34e6e5ac05) 把模型交接当作未核实数据，工具配对仍交给宿主。暂缓移植消息改写。
-- [Kimi Code](https://github.com/MoonshotAI/kimi-code/tree/bd764d6adb8a50b38e9a7d3bf598c3e2c648f5de) 按会话及工作树隔离，恢复时重新检查写入权限。
+- [Oh My Pi](https://github.com/can1357/oh-my-pi/tree/ea89b9131da94a20b76c08eb3583de9273c16e89) 保留宿主报告的占用量，不把本地删减视为服务器已释放空间。
+- [Kimi Code](https://github.com/MoonshotAI/kimi-code/tree/a757dd61f9415cb4e080fc8fdc2d6c432d9b1f60) 按会话及工作树隔离，恢复时重新检查写入权限与技能入口。
 - [Superpowers](https://github.com/obra/superpowers/tree/522986dabe61efd8bee711a6ffe30df679cf6195) 保留最小复现和外部执行验收，跳过额外技能依赖。
 - [GSD Core](https://github.com/open-gsd/gsd-core/tree/55ff54ab0786e2e1d563a45d4b1233e5a840a3a0) 分离无状态投影和显式保存，过期版本拒写。
 - [Cursor pstack](https://github.com/cursor/plugins/tree/48669ee2546d78385e7ef9373fa389050f03b910/pstack) 按本轮意图只给一条工作流，避免重复加载。
