@@ -34,6 +34,15 @@ func (w windows) set(input string) error {
 		w[role] = 0
 		return nil
 	}
+	n := parseWindow(value)
+	if n < 16000 {
+		return errors.New("expected [ROLE=]auto or a window from 16k to 100m, e.g. 256k")
+	}
+	w[role] = n
+	return nil
+}
+
+func parseWindow(value string) int {
 	scale := 1
 	if strings.HasSuffix(value, "k") {
 		scale = 1000
@@ -44,11 +53,10 @@ func (w windows) set(input string) error {
 		value = value[:len(value)-1]
 	}
 	n, err := strconv.ParseUint(value, 10, 32)
-	if err != nil || n*uint64(scale) < 16000 || n*uint64(scale) > 100000000 {
-		return errors.New("expected [ROLE=]auto or a window from 16k to 100m, e.g. 256k")
+	if err != nil || n*uint64(scale) > 100000000 {
+		return 0
 	}
-	w[role] = int(n) * scale
-	return nil
+	return int(n) * scale
 }
 
 type budget struct {
@@ -103,8 +111,8 @@ func lookupModel(c vibeSettings, alias string) modelSettings {
 		return m
 	}
 	for _, candidate := range c.models {
-		if candidate.name == alias && candidate.window > 0 {
-			return candidate
+		if candidate.name == alias && candidate.window > 0 && (m.window == 0 || candidate.window < m.window) {
+			m = candidate
 		}
 	}
 	return m
@@ -123,7 +131,10 @@ func resolve(c vibeSettings, models aliases, manual windows) map[string]roleBudg
 		}
 		m := lookupModel(c, alias)
 		n, source := m.window, "config"
-		if n == 0 {
+		if c.window > 0 && (n == 0 || c.window < n) {
+			n = c.window
+		}
+		if n == 0 && !c.harness {
 			n, source = knownWindow(alias, m), "Vibe "+minVibeVersion
 		}
 		if manual[r] > 0 {
@@ -199,7 +210,7 @@ func budgetLine(role string, roles map[string]roleBudget) string {
 // Local/custom models around 200K often degrade well before the full window.
 // Recommend a conservative Vibe auto_compact_threshold without modifying config.toml.
 func compactRecommendation(c vibeSettings, roles map[string]roleBudget, mode string) int {
-	if mode != "auto" || c.hasThreshold {
+	if c.harness || mode != "auto" || c.hasThreshold {
 		return 0
 	}
 	b := roles["omv"]
@@ -210,22 +221,25 @@ func compactRecommendation(c vibeSettings, roles map[string]roleBudget, mode str
 	return min(100000, max(48000, b.window/2))
 }
 
-func configure(files map[string][]byte, base string, user, only bool, models aliases, manual windows, byteLimit int, mode string, out io.Writer, preview *installPlan) error {
-	c, err := loadSettings(base, user)
+func configure(files map[string][]byte, base string, user, only bool, models aliases, manual windows, byteLimit int, mode, harness string, out io.Writer, preview *installPlan) error {
+	c, err := loadSettings(base, user, harness)
+	if harness != "" {
+		fmt.Fprintf(out, "Harness context source: %s. Host discovery and live usage unverified.\n", harness)
+	}
 	if preview != nil {
 		preview.SettingsError = err != nil
 	}
 	if err != nil {
-		fmt.Fprintln(out, "Warning: could not read local Vibe settings. Using manual or fallback budgets and Vibe compaction.")
-		c = vibeSettings{}
+		fmt.Fprintln(out, "Warning: settings unreadable. Using manual or fallback budgets. Confirm the actual window before use.")
+		c = vibeSettings{harness: harness != ""}
 	}
 	roles := resolve(c, models, manual)
 	if byteLimit > 0 {
 		fmt.Fprintf(out, "Additional UTF-8 limit per excerpt, brief or result: %d bytes.\n", byteLimit)
 	}
-	native := thresholds(c, roles, models, user, only || mode == "auto")
+	native := thresholds(c, roles, models, user, only || mode == "auto" || harness != "")
 	if mode == "auto" {
-		fmt.Fprintln(out, "Mode auto. Preview only. Vibe supplies session data at each OMV turn.")
+		fmt.Fprintln(out, "Mode auto. Base budgets below. Live adjustment requires host session data and pre_agent.")
 	} else {
 		fmt.Fprintln(out, "Mode static. Budgets are fixed at installation.")
 	}
@@ -248,6 +262,9 @@ func configure(files map[string][]byte, base string, user, only bool, models ali
 			}
 		}
 		compact := "Vibe"
+		if harness != "" {
+			compact = "host"
+		}
 		if n := native[b.alias]; n != 0 {
 			compact = strconv.Itoa(n)
 		}
@@ -264,7 +281,12 @@ func configure(files map[string][]byte, base string, user, only bool, models ali
 	for r, limit := range manual {
 		caps[r] = min(limit, 128000)
 	}
-	safe := resolve(vibeSettings{}, models, caps)
+	if harness != "" {
+		for role, b := range roles {
+			caps[role] = min(b.window, 128000)
+		}
+	}
+	safe := resolve(vibeSettings{harness: harness != ""}, models, caps)
 	for path, data := range files {
 		if path == plugin+"/plugin.json" {
 			continue
@@ -290,10 +312,14 @@ func configure(files map[string][]byte, base string, user, only bool, models ali
 				line = "Also require a separate confirmation from the OMV context hook on this turn. Without it, do not start Swarm.\n\n" + line
 			}
 		}
-		files[path] = bytes.Replace(data, before, []byte(line+textLimit(byteLimit)), 1)
+		// Compaction may retain only the beginning and end of a skill.
+		if byteLimit > 0 {
+			line = fmt.Sprintf("Limit each excerpt, brief and result to %d UTF-8 bytes. ", byteLimit) + line
+		}
+		files[path] = bytes.Replace(data, before, []byte(line), 1)
 	}
 	if mode == "auto" {
-		p := policy{TextBytes: byteLimit, Models: models, Contexts: manual}
+		p := policy{HarnessConfig: harness, Shortcut: files[shortcutFile] != nil, TextBytes: byteLimit, Models: models, Contexts: manual}
 		if !user {
 			p.Project = base
 		}

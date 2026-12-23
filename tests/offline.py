@@ -150,12 +150,25 @@ def run(archive):
         omv("uninstall", "--project", str(guided))
 
         verify(not list(guided.iterdir()), "guided install leaves no files or directories")
+        config = base / "harness settings.json"
+        config.write_text('{"model":"local","models":{"local":{"contextWindow":"64k"}}}')
+        omv("setup", "--user", "--harness", answers=f"{config}\n200k\ny\n")
+        plan = json.loads(omv("upgrade", "--user", "--dry-run", "--json").stdout)
+        verify(plan["harness_config"] == str(config) and not plan["would_change"]
+               and plan["roles"]["omv"]["window_tokens"] == 64000
+               and "Custom harness" in omv("doctor", "--user").stdout,
+               "standalone harness setup and retained limits without Python or host CLI")
+        omv("uninstall", "--user")
+        verify(config.exists(), "preserve external harness config")
         omv("install", "--user", "--plugin-only")
         omv("disable", "--user")
         omv("uninstall", "--user")
         verify(not (base / "user").exists(), "disabled user install removed without residue")
         omv("install")
-        verify("Try /omv:auto " in omv("doctor").stdout, "auto is the recommended entry point")
+        status = omv("doctor").stdout
+        verify("Try /omv " in status and "/omv:auto" in status and "CLI version unverified" in status
+               and "Session loading unverified" in status,
+               "offline doctor distinguishes installed commands from session discovery")
         root = project / ".vibe"
         plugin = root / "plugins/omv"
         runtime = plugin / ("omv-runtime" + suffix)

@@ -50,6 +50,22 @@ fi
 # repository code. The Vibe test below uses a separate loopback model fixture.
 sudo /usr/bin/unshare --net --setgid "$(id -g)" --setuid "$(id -u)" \
   -- "$(command -v python)" tests/offline.py "$archive"
+# Exercise a published pre-shortcut installation on both native architectures.
+# Pin the archive bytes before using its executable in an isolated network.
+if [[ "$2" == core ]]; then
+  baseline=oh-my-vibe-slim-1.9.1-offline.zip
+  digest=c878e1dc7f4f5cc4e89d1763e720a380fb57ac2ac29e928803b6db3c8949bca9
+else
+  baseline=oh-my-vibe-slim-1.9.1-with-packs-offline.zip
+  digest=d7c7ded102b80d654ca35d7ac2af79f495a860e9bbfd0b2b1a701fc6aa5e7937
+fi
+curl --fail --silent --show-error --location --retry 3 --max-time 90 \
+  "https://github.com/zwh42/oh-my-vibe-slim/releases/download/v1.9.1/$baseline" -o "$tar_dir/$baseline"
+printf '%s  %s\n' "$digest" "$baseline" > "$tar_dir/$baseline.sha256"
+sudo /usr/bin/unshare --net --setgid "$(id -g)" --setuid "$(id -u)" \
+  -- "$(command -v python)" tests/upgrade.py "$tar_dir/$baseline" "$archive"
+
 python -m pip install --disable-pip-version-check "mistral-vibe==${3:?expected Vibe version}"
 vibe --version
+"$exe" probe --harness "$(command -v vibe)" --json
 python tests/integration.py "$exe" "${flags[@]}"

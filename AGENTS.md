@@ -6,7 +6,9 @@ Read [INSTALL.md](INSTALL.md) or [INSTALL.zh-CN.md](INSTALL.zh-CN.md) and conduc
 
 For disable, enable or removal, confirm only the target if missing and follow the lifecycle instructions in the guide. Skip the installation interview and do not reinstall.
 
-Use the target the user chose. The source checkout and extracted archive are usually different from the target project. Resolve missing choices with the user. Preview using `install --dry-run --json` with an explicit target, apply the chosen options, then run `doctor` against that same target. Respect a preview-only request. Never request credentials or change unrelated Vibe settings.
+Identify the actual host first. For a custom harness, ask for the plugin root, absolute config path or manual window, and effective token limits only where missing. Never request a config dump. Preserve the recorded harness source on upgrade. Follow the harness section of the guide and distinguish the optional isolated probe from testing the deployed session. Never substitute a different Vibe executable.
+
+Use the target the user chose. The source checkout and extracted archive are usually different from the target project. Resolve missing choices with the user. For a managed upgrade use the **new** installer with `upgrade --dry-run --json` and the original explicit target. Never fall back to a fresh installation if the receipt is missing. For a fresh install preview with `install --dry-run --json` and an explicit target. Report the old and proposed versions, target, retained settings and shortcut availability before writing. Apply the chosen options and run `doctor` against the same target. Follow the guide’s verification checklist and report local integrity, warnings, fresh-session plugin discovery and model testing separately. Never claim a running session loaded OMV based on the shortcut or file checks alone. Respect a preview-only request. Never request credentials or change unrelated Vibe settings.
 
 For questions, review or development, opening this directory alone does not authorize an installation. These instructions belong in the distribution. Do not copy them into the user's project.
 

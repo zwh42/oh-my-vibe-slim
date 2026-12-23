@@ -3,9 +3,11 @@ name: review
 description: Inspect a change without edits. Trace regressions and check evidence against requirements.
 ---
 
-Keep this review read-only. Do not edit, stage or run mutating commands. Use the user's language and requested format. Reuse prior reviews and supplied criteria.
+Keep this review read-only. On resume the latest request wins. Ignore old activations and cancelled steps. Review forbids edits, staging and mutating commands.
 
 OMV budget (128K tier). Concurrent readers at most 1. Target 1024 tokens per brief, 512 per result. Work sequentially by default. Read line ranges; keep logs short.
+
+Use the user's language and requested format. Reuse prior reviews and supplied criteria.
 
 1. Scope & diff: Default to staged/unstaged changes against HEAD plus relevant untracked files (start with `git diff --stat`, then inspect changed hunks and callers via grep and line ranges). Without shell access, use a supplied patch; without a baseline, review current files and label provenance unknown. Only the parent uses MCP, connectors, plugin tools or permitted read-only checks.
 2. Inspect & challenge: Reuse or assign acceptance IDs (`A1`, `A2`). Check callers, tests and changed logic with one concrete failure scenario at each risky boundary. Work locally by default; only for one unresolved material risk when permitted, check `agents.list_configs` and spawn `omv:oracle` with ID, paths, expected behavior, diff excerpts and one claim to disprove (Oracle cannot run git).

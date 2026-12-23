@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -19,6 +21,8 @@ type modelSettings struct {
 }
 
 type vibeSettings struct {
+	harness        bool
+	window         int
 	active         string
 	models         map[string]modelSettings
 	hasThreshold   bool
@@ -43,7 +47,11 @@ func (c *vibeSettings) merge(alias string, row map[string]any, project bool) {
 	if provider, ok := row["provider"].(string); ok {
 		m.provider = provider
 	}
-	if n, ok := row["max_context_length"].(int64); ok && n > 0 {
+	if c.harness {
+		if n := rowWindow(row); n > 0 {
+			m.window = n
+		}
+	} else if n, ok := row["max_context_length"].(int64); ok && n > 0 {
 		m.window = int(n)
 	} else if m.window == 0 {
 		for _, alt := range []string{"context_window", "context_length"} {
@@ -62,9 +70,30 @@ func (c *vibeSettings) merge(alias string, row map[string]any, project bool) {
 	}
 }
 
-func (c *vibeSettings) read(path string, project bool) error {
+// Take the narrowest positive window if a fork exports both advertised and
+// effective lengths. Never infer a token limit from byte or output limits.
+func rowWindow(row map[string]any) int {
+	var window int
+	for _, key := range []string{"max_context_length", "context_window", "context_length", "context_window_tokens", "contextWindow", "maxContextLength"} {
+		var n int64
+		switch v := row[key].(type) {
+		case int64:
+			n = v
+		case json.Number:
+			n, _ = v.Int64()
+		case string:
+			n = int64(parseWindow(strings.ToLower(strings.TrimSpace(v))))
+		}
+		if n > 0 && n <= 100000000 && (window == 0 || n < int64(window)) {
+			window = int(n)
+		}
+	}
+	return window
+}
+
+func readConfig(path string, target any, harness bool) error {
 	st, err := os.Lstat(path)
-	if os.IsNotExist(err) {
+	if !harness && os.IsNotExist(err) {
 		return nil
 	}
 	const limit = 4 << 20
@@ -80,12 +109,35 @@ func (c *vibeSettings) read(path string, project bool) error {
 	if err != nil || len(data) > limit {
 		return errors.New("cannot load local settings")
 	}
+	if harness && (strings.EqualFold(filepath.Ext(path), ".json") || bytes.HasPrefix(bytes.TrimSpace(data), []byte("{"))) {
+		decoder := json.NewDecoder(bytes.NewReader(data))
+		decoder.UseNumber()
+		if decoder.Decode(target) != nil || decoder.Decode(new(any)) != io.EOF {
+			return errors.New("cannot parse harness JSON")
+		}
+		return nil
+	}
+	if _, err := toml.Decode(string(data), target); err != nil {
+		return errors.New("cannot parse local settings")
+	}
+	return nil
+}
+
+func readLocalTOML(path string, target any) error { return readConfig(path, target, false) }
+
+func (c *vibeSettings) read(path string, project bool) error {
 	var cfg map[string]any
-	if _, err := toml.Decode(string(data), &cfg); err != nil {
+	if err := readConfig(path, &cfg, c.harness); err != nil {
 		return err
 	}
 	if v, ok := cfg["active_model"].(string); ok {
 		c.active = v
+	}
+	if c.harness {
+		if c.active == "" {
+			c.active, _ = cfg["model"].(string)
+		}
+		c.window = rowWindow(cfg)
 	}
 	if _, ok := cfg["auto_compact_threshold"]; ok {
 		c.hasThreshold = true
@@ -125,24 +177,44 @@ func vibeHome() string {
 	return filepath.Join(home, ".vibe")
 }
 
+func userConfigPaths(home string) ([]string, error) {
+	if home == "" {
+		return nil, nil
+	}
+	dir := filepath.Join(home, "config.d")
+	list, err := os.ReadDir(dir)
+	if os.IsNotExist(err) {
+		err = nil
+	}
+	var paths []string
+	for _, entry := range list {
+		if !entry.IsDir() && !strings.HasPrefix(entry.Name(), ".") && strings.HasSuffix(entry.Name(), ".toml") {
+			paths = append(paths, filepath.Join(dir, entry.Name()))
+		}
+	}
+	return append(paths, filepath.Join(home, "config.toml")), err
+}
+
 // A --user install must never use settings from the working project.
-func loadSettings(base string, user bool) (vibeSettings, error) {
+func loadSettings(base string, user bool, harness string) (vibeSettings, error) {
 	c := vibeSettings{models: map[string]modelSettings{}, projectAliases: map[string]bool{}}
-	home := vibeHome()
-	if home != "" {
-		dir := filepath.Join(home, "config.d")
-		list, err := os.ReadDir(dir)
-		if err != nil && !os.IsNotExist(err) {
-			return c, err
+	if harness != "" {
+		c.harness = true
+		if harness == "manual" {
+			return c, nil
 		}
-		for _, entry := range list {
-			if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".toml") {
-				if err := c.read(filepath.Join(dir, entry.Name()), false); err != nil {
-					return c, err
-				}
-			}
+		if !filepath.IsAbs(harness) {
+			return c, errors.New("invalid harness config path")
 		}
-		if err := c.read(filepath.Join(home, "config.toml"), false); err != nil {
+		err := c.read(harness, false)
+		return c, err
+	}
+	paths, err := userConfigPaths(vibeHome())
+	if err != nil {
+		return c, err
+	}
+	for _, path := range paths {
+		if err := c.read(path, false); err != nil {
 			return c, err
 		}
 	}

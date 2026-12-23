@@ -33,6 +33,7 @@ func guide(args []string, out io.Writer) error {
 // The same validated dry run backs the agent's JSON and the terminal wizard.
 // No config contents, credentials or automatically discovered aliases are emitted.
 type installPlan struct {
+	HarnessConfig string                   `json:"harness_config,omitempty"`
 	TextBytes     int                      `json:"context_bytes"`
 	Version       string                   `json:"version"`
 	Edition       string                   `json:"edition"`
@@ -41,6 +42,7 @@ type installPlan struct {
 	Scope         string                   `json:"scope"`
 	Directory     string                   `json:"directory"`
 	Mode          string                   `json:"mode"`
+	Shortcut      bool                     `json:"shortcut"`
 	InspectAgent  bool                     `json:"inspect_agent"`
 	PluginOnly    bool                     `json:"plugin_only"`
 	Packs         []string                 `json:"packs"`
@@ -86,13 +88,21 @@ func preview(args []string) (installPlan, error) {
 
 func showPlan(out io.Writer, plan installPlan, tr func(string, string) string) {
 	fmt.Fprintf(out, "\nOMV %s %s | %s | %s\n", plan.Version, plan.Edition, plan.Mode, plan.Directory)
+	if plan.HarnessConfig != "" {
+		fmt.Fprintln(out, tr("Harness context source", "宿主上下文来源"), plan.HarnessConfig)
+	}
 	if plan.Changes {
 		fmt.Fprintf(out, tr("Proposed installation covers %d managed files.\n", "预计管理 %d 个文件。\n"), plan.Count)
 	} else {
 		fmt.Fprintln(out, tr("The installation already matches this plan.", "当前安装已与预览一致。"))
 	}
+	if plan.Shortcut {
+		fmt.Fprintln(out, tr("Commands include /omv and /omv:auto.", "可用入口包括 /omv 和 /omv:auto。"))
+	} else {
+		fmt.Fprintln(out, tr("Skipping /omv to preserve existing skills. Use /omv:auto.", "保留已有技能，跳过 /omv，请用 /omv:auto。"))
+	}
 	if plan.Mode == "auto" {
-		fmt.Fprintln(out, tr("The local hook adjusts budgets each turn.", "本地钩子将逐轮调整预算。"))
+		fmt.Fprintln(out, tr("Live budgets require pre_agent and host usage data.", "逐轮调整预算需要宿主提供 pre_agent 钩子和用量信息。"))
 	} else {
 		fmt.Fprintln(out, tr("Budgets stay fixed until reinstallation.", "预算固定，重新安装才会更新。"))
 	}
@@ -100,7 +110,7 @@ func showPlan(out io.Writer, plan installPlan, tr func(string, string) string) {
 		fmt.Fprintf(out, tr("Previously installed version %s.\n", "已安装版本 %s。\n"), plan.Previous)
 	}
 	if plan.SettingsError {
-		fmt.Fprintln(out, tr("Vibe settings unreadable. Using fallback or manual limits.", "无法读取 Vibe 配置，将使用保守档或手动上限。"))
+		fmt.Fprintln(out, tr("Host settings unreadable. Using fallback or manual limits.", "无法读取宿主配置，将使用保守档或手动上限。"))
 	}
 	if plan.TextBytes > 0 {
 		fmt.Fprintf(out, tr("Additional UTF-8 cap per excerpt, brief or result: %d bytes.\n", "每份摘录、简报或结果另限 %d 个 UTF-8 字节。\n"), plan.TextBytes)
@@ -154,6 +164,7 @@ func setup(args []string, in io.Reader, out io.Writer) error {
 	lang := flags.String("lang", "en", "en or zh-CN")
 	project := flags.String("project", "", "project root")
 	user := flags.Bool("user", false, "user installation")
+	custom := flags.Bool("harness", false, "configure a custom harness")
 	dry := flags.Bool("dry-run", false, "preview only")
 	if err := flags.Parse(args); errors.Is(err, flag.ErrHelp) {
 		fmt.Fprintln(out, help)
@@ -162,7 +173,7 @@ func setup(args []string, in io.Reader, out io.Writer) error {
 		return err
 	}
 	if flags.NArg() != 0 || (*user && *project != "") || (*lang != "en" && *lang != "zh-CN") {
-		return errors.New("usage: omv setup [--lang en|zh-CN] [--project DIR | --user] [--dry-run]")
+		return errors.New("usage: omv setup [--harness] [--lang en|zh-CN] [--project DIR | --user] [--dry-run]")
 	}
 	tr := func(en, zh string) string {
 		if *lang == "zh-CN" {
@@ -187,12 +198,16 @@ func setup(args []string, in io.Reader, out io.Writer) error {
 	}
 	for !*user && *project == "" {
 		answer, err := ask(fmt.Sprintf(tr(
-			"Enter an existing project root (absolute path), user for %s, or q to cancel\n> ",
-			"输入已有项目根目录的绝对路径，或输入 user 安装到 %s，输入 q 取消\n> "), vibeHome()))
+			"Enter an existing project root (absolute path), user for %s, harness for a custom host, or q to cancel\n> ",
+			"输入已有项目根目录的绝对路径，或输入 user 安装到 %s，自定义宿主可先输入 harness，输入 q 取消\n> "), vibeHome()))
 		if err != nil {
 			return err
 		}
 		switch answer {
+		case "harness":
+			*custom = true
+			fmt.Fprintln(out, tr("Harness selected. Now enter user or the absolute project root.", "已选择自定义宿主。接下来请输入 user 或项目根目录绝对路径。"))
+			continue
 		case "q", "":
 			return cancel()
 		case "user":
@@ -209,14 +224,39 @@ func setup(args []string, in io.Reader, out io.Writer) error {
 	if !*user {
 		target = []string{"--project", *project}
 	}
+	action := "install"
 	options := append([]string{}, target...)
+	if *custom {
+		root := vibeHome()
+		if !*user {
+			root = filepath.Join(*project, ".vibe")
+		}
+		fmt.Fprintln(out, tr("Confirm the root containing plugins/. For a different user root restart with VIBE_HOME. Never paste credentials or config contents.", "请核对包含 plugins/ 的目录。用户级路径不同请设置 VIBE_HOME 后重启向导。不要粘贴密钥或配置正文。"), root)
+		answer, err := ask(tr("Absolute harness TOML/JSON path, manual for a token window, Enter to keep an existing harness source, or q to cancel\n> ", "输入宿主 TOML/JSON 配置文件绝对路径，或输入 manual 手动设置窗口，回车沿用已有宿主来源，q 取消\n> "))
+		if err != nil {
+			return err
+		}
+		if answer == "q" {
+			return cancel()
+		}
+		if answer != "" {
+			options = append(options, "--harness-config", answer)
+		}
+	}
+	initialArgs := len(options)
 	for {
 		plan, err := preview(options)
 		if err != nil {
 			return err
 		}
+		if *custom && plan.HarnessConfig == "" {
+			return errors.New(tr("Provide the config path or manual for a new harness.", "首次配置自定义宿主需提供配置路径或输入 manual。"))
+		}
 		showPlan(out, plan, tr)
-		if len(options) > len(target) {
+		if plan.Previous != "" {
+			action = "upgrade"
+		}
+		if len(options) > initialArgs {
 			break // The user has edited the windows. This is the final preview.
 		}
 		var missing []string
@@ -227,13 +267,13 @@ func setup(args []string, in io.Reader, out io.Writer) error {
 		}
 		if len(missing) > 0 {
 			fmt.Fprintf(out, tr(
-				"Context window was not found in Vibe config for: %s (128K fallback).\nEnter the actual window in tokens (e.g. 200k oracle=128k) and/or bytes=200KB. Enter keeps the 128K fallback. q cancels.\n",
-				"未在 Vibe 配置中找到以下角色的上下文窗口：%s（当前暂用 128K 保守档）。\n请输入实际支持的窗口大小（按本地服务真实 ctx-size，如 200k oracle=128k），可另加 bytes=200KB。回车保留 128K 保守档，q 取消。\n"),
+				"Context window was not found in host config for: %s (128K fallback).\nEnter the actual window in tokens (e.g. 200k oracle=128k) and/or bytes=200KB. Enter keeps the 128K fallback. q cancels.\n",
+				"未在宿主配置中找到以下角色的上下文窗口：%s（当前暂用 128K 保守档）。\n请输入实际支持的窗口大小（按本地服务真实 ctx-size，如 200k oracle=128k），可另加 bytes=200KB。回车保留 128K 保守档，q 取消。\n"),
 				strings.Join(missing, ", "))
 		} else {
 			fmt.Fprintln(out, tr(
-				"Extracted context window from Vibe config. Enter limits to override (e.g. 200k oracle=128k) and/or bytes=200KB. auto clears tokens, bytes=auto clears bytes. Enter keeps settings. q cancels.",
-				"已从 Vibe 配置提取上下文窗口。直接回车保留，或输入覆盖值（如 200k oracle=128k）及 bytes=200KB。auto 清除 token 限制，bytes=auto 清除字节限制，q 取消。"))
+				"Check the budget against the actual served window. Enter limits to override (e.g. 200k oracle=128k) and/or bytes=200KB. auto clears tokens, bytes=auto clears bytes. Enter keeps settings. q cancels.",
+				"已确定预算窗口，请核对实际可用 token 数。直接回车保留，或输入覆盖值（如 200k oracle=128k）及 bytes=200KB。auto 清除 token 限制，bytes=auto 清除字节限制，q 取消。"))
 		}
 		answer, err := ask("> ")
 		if err != nil {
@@ -278,19 +318,23 @@ func setup(args []string, in io.Reader, out io.Writer) error {
 		fmt.Fprintln(out, tr("Preview only. No changes made.", "仅预览，未写入文件。"))
 		return nil
 	}
-	answer, err := ask(tr("Install these settings and run doctor? [y/N] ", "按以上设置安装并执行 doctor 检查？[y/N] "))
+	prompt := tr("Install these settings and run doctor? [y/N] ", "按以上设置安装并执行 doctor 检查？[y/N] ")
+	if action == "upgrade" {
+		prompt = tr("Upgrade in place with these settings and run doctor? [y/N] ", "按以上设置原位升级并执行 doctor 检查？[y/N] ")
+	}
+	answer, err := ask(prompt)
 	if err != nil {
 		return err
 	}
 	switch strings.ToLower(answer) {
 	case "y", "yes", "是":
-		if err := run(append([]string{"install"}, options...), io.Discard); err != nil {
+		if err := run(append([]string{action}, options...), io.Discard); err != nil {
 			return err
 		}
 		if err := run(append([]string{"doctor"}, target...), out); err != nil {
 			return fmt.Errorf("%s: %w", tr("installation finished but verification failed", "已安装，但本地检查未通过"), err)
 		}
-		fmt.Fprintln(out, tr("Installation verified. Start a new Vibe session.", "安装已通过本地检查，请开启新的 Vibe 会话。"))
+		fmt.Fprintln(out, tr("Local files verified. Check /plugins and /omv: in a new Vibe session.", "本地文件已验证。请在新会话用 /plugins 和 /omv: 确认加载。"))
 		return nil
 	default:
 		return cancel()

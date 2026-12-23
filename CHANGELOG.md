@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.10.0 · 2026-12-23
+
+- Support custom harnesses via `setup --harness`, a retained TOML/JSON or manual source, optional session-bound `omv_context` usage and an opt-in loopback CLI probe. Keep read-only constraints and byte limits early in the compacted review skill.
+- Add a managed `/omv` shortcut generated from `/omv:auto` and preserve existing skills on conflict. Disable, enable and removal cover both entry points.
+- Add `upgrade --user` and `upgrade --project DIR` with JSON previews, explicit target and downgrade checks, retained settings and an upgrade prompt in setup.
+- Extend `doctor` with offline CLI version, trust, plugin switches and skill filter diagnostics. Both agent guides now require separate feedback on files, discovery, hooks and optional model testing.
+- Publish 6 platform-specific static binary wheels to PyPI (`oh-my-vibe-slim`) via tokenless OIDC Trusted Publishing (`uvx oh-my-vibe-slim`, `pip install oh-my-vibe-slim`, or offline `pip install --no-index *.whl`).
+- Add a root MIT `LICENSE` file (included in all release archives, npm packages, and PyPI wheels) and automatically warm the Go Module Proxy (`proxy.golang.org` / `pkg.go.dev`) on release.
+- Configure compatibility checks against the minimum supported Mistral Vibe CLI 3.2.7 and the latest stable release across native Linux `amd64` and `arm64`.
+
 ## 1.9.1 · 2026-12-22
 
 - Publish `oh-my-vibe-slim` automatically to public npmjs.org via tokenless GitHub Actions OIDC Trusted Publishing with `--provenance`, alongside GitHub Releases and GitHub Packages.

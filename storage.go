@@ -18,20 +18,22 @@ type createdDirs struct {
 	Base    bool `json:"base,omitempty"`
 	Plugins bool `json:"plugins,omitempty"`
 	Agents  bool `json:"agents,omitempty"`
+	Skills  bool `json:"skills,omitempty"`
 }
 
 type installation struct {
-	TextBytes  int               `json:"context_bytes,omitempty"`
-	Created    createdDirs       `json:"created_dirs"`
-	Disabled   bool              `json:"disabled,omitempty"`
-	Mode       string            `json:"mode,omitempty"`
-	Contexts   windows           `json:"contexts,omitempty"`
-	Packs      []string          `json:"packs,omitempty"`
-	Format     int               `json:"format"`
-	Version    string            `json:"version"`
-	PluginOnly bool              `json:"plugin_only"`
-	Models     aliases           `json:"models"`
-	Files      map[string]string `json:"files"`
+	HarnessConfig string            `json:"harness_config,omitempty"`
+	TextBytes     int               `json:"context_bytes,omitempty"`
+	Created       createdDirs       `json:"created_dirs"`
+	Disabled      bool              `json:"disabled,omitempty"`
+	Mode          string            `json:"mode,omitempty"`
+	Contexts      windows           `json:"contexts,omitempty"`
+	Packs         []string          `json:"packs,omitempty"`
+	Format        int               `json:"format"`
+	Version       string            `json:"version"`
+	PluginOnly    bool              `json:"plugin_only"`
+	Models        aliases           `json:"models"`
+	Files         map[string]string `json:"files"`
 }
 
 func record(files map[string][]byte, only bool, models aliases) *installation {
@@ -69,6 +71,9 @@ func (i *installation) roots() []string {
 			names = append(names, inspector)
 		}
 	}
+	if i.Files[shortcutFile] != "" {
+		names = append(names, shortcut)
+	}
 	return append(names, receipt)
 }
 
@@ -77,6 +82,8 @@ func location(name string, disabled bool) string {
 		switch name {
 		case plugin:
 			return ".omv-slim-plugin"
+		case shortcut:
+			return ".omv-slim-shortcut"
 		case primary:
 			return ".omv-slim-agent"
 		case inspector:
@@ -90,6 +97,11 @@ func checkVacant(base string, names []string, disabled bool) error {
 	for _, root := range names {
 		if root == receipt {
 			continue
+		}
+		if root == shortcut && !disabled {
+			if err := checkSkillsDir(base); err != nil {
+				return err
+			}
 		}
 		name := location(root, disabled)
 		path := filepath.Join(base, name)
@@ -151,6 +163,11 @@ func inspect(base string) (*installation, error) {
 	for _, root := range prev.roots() {
 		if root == receipt {
 			continue
+		}
+		if root == shortcut && !prev.Disabled {
+			if err := checkSkillsDir(base); err != nil {
+				return nil, err
+			}
 		}
 		start := filepath.Join(base, location(root, prev.Disabled))
 		err = filepath.WalkDir(start, func(p string, d fs.DirEntry, err error) error {
@@ -320,7 +337,7 @@ func (c createdDirs) cleanup(base string) error {
 		name  string
 		owned bool
 	}{
-		{"plugins", c.Plugins}, {"agents", c.Agents}, {"", c.Base},
+		{"plugins", c.Plugins}, {"agents", c.Agents}, {"skills", c.Skills}, {"", c.Base},
 	} {
 		if !item.owned {
 			continue

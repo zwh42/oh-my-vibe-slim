@@ -50,9 +50,10 @@ func version() string {
 	return manifest.Version
 }
 
-const help = `Usage: omv install|doctor|disable|enable|uninstall [--project DIR | --user] [options]
-       omv setup [--lang en|zh-CN] [--project DIR | --user] [--dry-run]
+const help = `Usage: omv install|upgrade|doctor|disable|enable|uninstall [--project DIR | --user] [options]
+       omv setup [--harness] [--lang en|zh-CN] [--project DIR | --user] [--dry-run]
        omv guide [en|zh-CN]
+       omv probe --harness EXECUTABLE [--json]   (optional, Python 3.9+, loopback)
        omv clip [--project DIR | --user] [--bytes N] [--head-tail] < text
        omv diff-summary [--bytes N] < patch.diff
        omv stamp FILE [FILE ...]
@@ -60,9 +61,14 @@ const help = `Usage: omv install|doctor|disable|enable|uninstall [--project DIR 
        omv version|licenses
 
 Default: the current project's .vibe directory. --user selects VIBE_HOME
-or ~/.vibe. No network access, dependencies, or edits to config.toml.
+or ~/.vibe. Installation works offline without dependencies or edits to host settings.
 
-Install options:
+Upgrade requires an existing managed installation and an explicit --project DIR or --user.
+Preview: omv upgrade --user --dry-run --json. Omitted options keep the installed settings.
+
+Install and upgrade options:
+  --harness-config FILE Absolute TOML/JSON path for a custom harness, manual for explicit windows,
+                        or vibe to restore standard Vibe settings. Omit to retain on upgrade.
   --with PACKS          ` + packHelp + `
   --plugin-only         Omit both primary agents on a fresh install.
   --model ROLE=ALIAS    Use a configured Vibe model (omv, oracle, fixer).
@@ -75,7 +81,8 @@ Install options:
   --dry-run             Check for conflicts without writing (also disable, enable, uninstall).
 
 Reinstall preserves packs, models and context overrides. Changed or foreign files block updates
-and removal. Doctor checks local files only, without launching Vibe.`
+and removal. Doctor checks local files and settings. Only native mode checks vibe --version.
+Probe runs a trusted CLI with a temporary home and loopback model. It is not an OS sandbox.`
 
 type aliases map[string]string
 
@@ -134,7 +141,13 @@ func runCommand(args []string, out io.Writer, preview *installPlan) (result erro
 		return nil
 	}
 	cmd := args[0]
+	upgrading := cmd == "upgrade"
+	if upgrading {
+		cmd = "install"
+	}
 	switch cmd {
+	case "probe":
+		return probe(args[1:], out)
 	case "diff-summary":
 		df := flag.NewFlagSet("diff-summary", flag.ContinueOnError)
 		df.SetOutput(io.Discard)
@@ -190,6 +203,7 @@ func runCommand(args []string, out io.Writer, preview *installPlan) (result erro
 	byteLimit := -1
 	clipBytes := 0
 	mode := ""
+	harness := ""
 	var selected []string
 	var explicit bool
 	if cmd == "clip" {
@@ -204,6 +218,13 @@ func runCommand(args []string, out io.Writer, preview *installPlan) (result erro
 		})
 	}
 	if cmd == "install" {
+		flags.Func("harness-config", "absolute path, manual or vibe", func(v string) error {
+			if v != "manual" && v != "vibe" && (!filepath.IsAbs(v) || strings.IndexFunc(v, unicode.IsControl) >= 0) {
+				return errors.New("use an absolute path, manual or vibe")
+			}
+			harness = v
+			return nil
+		})
 		flags.BoolVar(&asJSON, "json", false, "structured preview")
 		flags.BoolVar(&only, "plugin-only", false, "omit both primary agents")
 		flags.Func("mode", "budget mode", func(value string) error {
@@ -245,9 +266,12 @@ func runCommand(args []string, out io.Writer, preview *installPlan) (result erro
 		return errors.New("choose either --project DIR or --user. Run omv --help")
 	}
 	writer := out
+	if upgrading && !*user && *project == "" {
+		return errors.New("upgrade requires --user or --project DIR")
+	}
 	if asJSON {
 		if !dry || (!*user && *project == "") {
-			return errors.New("--json requires install --dry-run with --project DIR or --user")
+			return errors.New("--json requires --dry-run with --project DIR or --user")
 		}
 		preview = &installPlan{}
 		out = io.Discard
@@ -306,7 +330,7 @@ func runCommand(args []string, out io.Writer, preview *installPlan) (result erro
 	}
 	if !dry && cmd != "doctor" {
 		defer func() { result = errors.Join(result, cleanup.cleanup(base)) }()
-		if cmd == "install" {
+		if cmd == "install" && !upgrading {
 			if err := os.MkdirAll(filepath.Dir(base), 0700); err != nil {
 				return err
 			}
@@ -326,6 +350,15 @@ func runCommand(args []string, out io.Writer, preview *installPlan) (result erro
 	prev, err := inspect(base)
 	if err != nil {
 		return err
+	}
+	if cmd == "doctor" {
+		reportDiscovery(out, base, *user, prev)
+	}
+	if upgrading && prev == nil {
+		return errors.New("no managed installation at this target. Check the original account, VIBE_HOME and scope. Use install only for a new target")
+	}
+	if cmd == "install" && prev != nil && !atLeast(version(), prev.Version) {
+		return fmt.Errorf("cannot upgrade %s to %s. Use a matching or newer bundle", prev.Version, version())
 	}
 	if cmd != "install" && prev == nil {
 		return errors.New("no managed installation")
@@ -381,6 +414,9 @@ func runCommand(args []string, out io.Writer, preview *installPlan) (result erro
 			return errors.New("uninstall before changing installation mode")
 		}
 		only = prev.PluginOnly
+		if harness == "" {
+			harness = prev.HarnessConfig
+		}
 		if !explicit {
 			selected = prev.Packs
 		}
@@ -392,6 +428,9 @@ func runCommand(args []string, out io.Writer, preview *installPlan) (result erro
 		if models == nil {
 			models = aliases{}
 		}
+	}
+	if harness == "vibe" {
+		harness = ""
 	}
 	if mode == "" {
 		mode = "auto"
@@ -419,7 +458,7 @@ func runCommand(args []string, out io.Writer, preview *installPlan) (result erro
 	}
 	if preview != nil {
 		*preview = installPlan{
-			Version: version(), Edition: edition, VibeCLI: minVibeVersion, Directory: base,
+			HarnessConfig: harness, Version: version(), Edition: edition, VibeCLI: minVibeVersion, Directory: base,
 			Scope: "project", Mode: mode, PluginOnly: only, InspectAgent: !only, TextBytes: byteLimit, Models: models, Contexts: manual,
 			Packs: append([]string{}, selected...), Roles: map[string]windowPreview{},
 		}
@@ -430,13 +469,26 @@ func runCommand(args []string, out io.Writer, preview *installPlan) (result erro
 			preview.Previous = prev.Version
 		}
 	}
-	if err := configure(files, base, *user, only, models, manual, byteLimit, mode, out, preview); err != nil {
+	hasShortcut := prev != nil && prev.Files[shortcutFile] != ""
+	if !hasShortcut && cmd == "install" {
+		hasShortcut = checkVacant(base, []string{shortcut}, false) == nil
+	}
+	if preview != nil {
+		preview.Shortcut = hasShortcut
+	}
+	if hasShortcut {
+		addShortcut(files)
+	} else {
+		fmt.Fprintln(out, "Shortcut /omv skipped. Check skills/omv and its parent. Existing skills are preserved. Use /omv:auto.")
+	}
+	if err := configure(files, base, *user, only, models, manual, byteLimit, mode, harness, out, preview); err != nil {
 		return err
 	}
 	if err := addPacks(files, selected); err != nil {
 		return err
 	}
 	next := record(files, only, models)
+	next.HarnessConfig = harness
 	next.Packs = selected
 	next.Contexts = manual
 	next.Mode = mode
@@ -456,7 +508,7 @@ func runCommand(args []string, out io.Writer, preview *installPlan) (result erro
 	if err := checkVacant(base, additions, false); err != nil {
 		return err
 	}
-	same := prev != nil && prev.Version == next.Version && prev.TextBytes == next.TextBytes && maps.Equal(prev.Files, next.Files) && maps.Equal(prev.Contexts, next.Contexts)
+	same := prev != nil && prev.Version == next.Version && prev.HarnessConfig == next.HarnessConfig && prev.TextBytes == next.TextBytes && maps.Equal(prev.Files, next.Files) && maps.Equal(prev.Contexts, next.Contexts)
 	if same && mode == "auto" {
 		if err := checkExecutable(filepath.Join(base, runtimePath())); err != nil {
 			if cmd == "doctor" {
@@ -467,7 +519,7 @@ func runCommand(args []string, out io.Writer, preview *installPlan) (result erro
 	}
 	if cmd == "doctor" {
 		if !same {
-			return fmt.Errorf("installed %s differs from this bundle or the current context settings. Run install to update", prev.Version)
+			return fmt.Errorf("installed %s differs from this bundle or the current context settings. Preview upgrade with the original target", prev.Version)
 		}
 		fmt.Fprintf(out, "OK: %d managed files verified.\n", len(files))
 		var commands []string
@@ -478,6 +530,9 @@ func runCommand(args []string, out io.Writer, preview *installPlan) (result erro
 		}
 		slices.Sort(commands)
 		fmt.Fprintln(out, "Installed commands:", strings.Join(commands, " "))
+		if hasShortcut {
+			fmt.Fprintln(out, "Shortcut: /omv (same workflow as auto)")
+		}
 		for _, role := range []string{"omv", "fixer", "oracle"} {
 			if alias := models[role]; alias != "" {
 				fmt.Fprintf(out, "Model %s = %s\n", role, alias)
@@ -491,7 +546,11 @@ func runCommand(args []string, out io.Writer, preview *installPlan) (result erro
 				return json.NewEncoder(writer).Encode(preview)
 			}
 		}
-		fmt.Fprintf(out, "Would install %d files. No changes made.\n", len(files))
+		if upgrading {
+			fmt.Fprintf(out, "Upgrade %s -> %s. Would change: %t. No changes made.\n", prev.Version, version(), !same)
+		} else {
+			fmt.Fprintf(out, "Would install %d files. No changes made.\n", len(files))
+		}
 		return nil
 	} else if same {
 		fmt.Fprintln(out, "Already installed. No changes made.")
@@ -511,6 +570,13 @@ func runCommand(args []string, out io.Writer, preview *installPlan) (result erro
 			cleanup = created
 			next.Created = created
 		}
+		if hasShortcut {
+			if err := ensureDir(filepath.Join(base, "skills"), &created.Skills); err != nil {
+				return err
+			}
+			cleanup = created
+			next.Created.Skills = next.Created.Skills || created.Skills
+		}
 		data, err := json.MarshalIndent(next, "", "  ")
 		if err != nil {
 			return err
@@ -520,15 +586,26 @@ func runCommand(args []string, out io.Writer, preview *installPlan) (result erro
 			return err
 		}
 		cleanup = createdDirs{}
-		fmt.Fprintf(out, "Installed %d managed files.\n", len(next.Files))
+		if prev != nil && prev.Version != next.Version {
+			fmt.Fprintf(out, "Upgraded OMV %s -> %s. %d managed files.\n", prev.Version, next.Version, len(next.Files))
+		} else {
+			fmt.Fprintf(out, "Installed %d managed files.\n", len(next.Files))
+		}
 	}
-	if only {
+	if harness != "" {
+		fmt.Fprintln(out, "Start a fresh session with your harness. Check its plugin directory, commands, hooks and live context usage.")
+	} else if only {
 		fmt.Fprintln(out, "Start a new Vibe session.")
 	} else {
 		fmt.Fprintln(out, "Start a new session: vibe --agent omv")
 		fmt.Fprintln(out, "Restricted inspection: vibe --agent omv-inspect")
 	}
-	fmt.Fprintln(out, "Try /omv:auto followed by your task.")
+	if hasShortcut {
+		fmt.Fprintln(out, "Try /omv followed by your task, or use /omv:auto.")
+	} else {
+		fmt.Fprintln(out, "Try /omv:auto followed by your task.")
+	}
+	fmt.Fprintln(out, "Session loading unverified. Check /plugins for omv and /omv: for commands in a fresh session.")
 	return nil
 }
 

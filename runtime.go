@@ -18,10 +18,12 @@ const (
 )
 
 type policy struct {
-	TextBytes int     `json:"context_bytes,omitempty"`
-	Project   string  `json:"project,omitempty"`
-	Models    aliases `json:"models"`
-	Contexts  windows `json:"contexts"`
+	HarnessConfig string  `json:"harness_config,omitempty"`
+	Shortcut      bool    `json:"shortcut,omitempty"`
+	TextBytes     int     `json:"context_bytes,omitempty"`
+	Project       string  `json:"project,omitempty"`
+	Models        aliases `json:"models"`
+	Contexts      windows `json:"contexts"`
 }
 
 func runtimePath() string {
@@ -79,14 +81,31 @@ description = "Flag nonzero command exits, timeouts, truncation and tool errors 
 }
 
 type turn struct {
-	Event     string `json:"hook_event_name"`
-	InputKind string `json:"input_kind"`
-	Session   string `json:"session_id"`
-	Parent    string `json:"parent_session_id"`
-	Dir       string `json:"transcript_path"`
-	CWD       string `json:"cwd"`
-	Agent     string `json:"agent_name"`
-	Prompt    string `json:"prompt"`
+	Context   json.RawMessage `json:"omv_context"`
+	Event     string          `json:"hook_event_name"`
+	InputKind string          `json:"input_kind"`
+	Session   string          `json:"session_id"`
+	Parent    string          `json:"parent_session_id"`
+	Dir       string          `json:"transcript_path"`
+	CWD       string          `json:"cwd"`
+	Agent     string          `json:"agent_name"`
+	Prompt    string          `json:"prompt"`
+}
+
+// A fork can provide a current, session-bound observation without exporting
+// a Vibe listing index. Ignore incomplete or cross-session observations.
+func (t turn) observation() (int, int, bool) {
+	var v struct {
+		Version int    `json:"version"`
+		Session string `json:"session_id"`
+		Window  int    `json:"window_tokens"`
+		Used    *int   `json:"used_tokens"`
+	}
+	if t.Session == "" || json.Unmarshal(t.Context, &v) != nil || v.Version != 1 || v.Session != t.Session ||
+		v.Window < 1 || v.Window > 100000000 || v.Used == nil || *v.Used < 0 || *v.Used > 100000000 {
+		return 0, 0, false
+	}
+	return v.Window, *v.Used, true
 }
 
 // Vibe also expands slash tokens in prose. Check the raw user turn, never
@@ -124,7 +143,7 @@ func (t turn) coordinationHint() string {
 	return line
 }
 
-func (t turn) role() string {
+func (t turn) role(shortcutEnabled bool) string {
 	switch t.Agent {
 	case "omv", "omv-inspect":
 		return "omv"
@@ -134,8 +153,11 @@ func (t turn) role() string {
 		return "oracle"
 	}
 	// An explicit core skill may run under another primary agent.
-	if t.Parent == "" && strings.Contains(t.Prompt, "omv:") {
+	if t.Parent == "" && strings.Contains(t.Prompt, "omv") {
 		words := strings.Fields(t.Prompt)
+		if shortcutEnabled && (slices.Contains(words, "/omv") || strings.Contains(t.Prompt, `<skill_content name="omv"`)) {
+			return "omv"
+		}
 		if t.explicitSwarm() {
 			return "omv"
 		}
@@ -201,7 +223,7 @@ func (s summary) apply(c *vibeSettings, models aliases, role string) {
 		return
 	}
 	models[role] = meta.Model
-	m := c.models[meta.Model]
+	m := lookupModel(*c, meta.Model)
 	var card struct {
 		Name   string `json:"model"`
 		Window int    `json:"context_window"`
@@ -297,16 +319,20 @@ func sameOrWithin(cwd, projectVibe string) bool {
 }
 
 func turnBudget(t turn, p policy) string {
-	role := t.role()
+	role := t.role(p.Shortcut)
 	if t.Event != "pre_agent" || role == "" || !filepath.IsAbs(t.CWD) {
 		return ""
 	}
 	// User plugins can run in untrusted folders. Only consult a project
 	// config when the active plugin was installed for this very project.
 	useProject := p.Project != "" && sameOrWithin(t.CWD, p.Project)
-	c, err := loadSettings(p.Project, !useProject)
+	source := p.HarnessConfig
+	if p.Project != "" && !useProject && source != "" {
+		source = "manual"
+	}
+	c, err := loadSettings(p.Project, !useProject, source)
 	if err != nil {
-		c = vibeSettings{models: map[string]modelSettings{}}
+		c = vibeSettings{harness: source != "", models: map[string]modelSettings{}}
 	}
 	models := aliases{}
 	maps.Copy(models, p.Models)
@@ -314,15 +340,31 @@ func turnBudget(t turn, p policy) string {
 		delete(models, "omv")
 	}
 	self := t.index(t.Session)
+	limits := p.Contexts
+	live := false
+	if c.harness {
+		if w, used, ok := t.observation(); ok {
+			live = true
+			self.Entry.Session.Usage.Total = used
+			if role != "omv" && limits[role] == 0 && models[role] == "" && limits["omv"] > 0 {
+				w = min(w, limits["omv"])
+			}
+			if limits[role] == 0 || w < limits[role] {
+				limits = windows{}
+				maps.Copy(limits, p.Contexts)
+				limits[role] = w
+			}
+		}
+	}
 	parent := self
 	if role != "omv" {
 		parent = t.index(t.Parent)
 		self.apply(&c, models, role)
 	}
 	parent.apply(&c, models, "omv")
-	roles := resolve(c, models, p.Contexts)
+	roles := resolve(c, models, limits)
 	used := parent.Entry.Session.Usage.Total
-	usageMissingLarge := used == 0 && (role == "omv") && t.Parent == "" && t.sessionBytes() >= largeSessionFallbackBytes
+	usageMissingLarge := !live && used == 0 && (role == "omv") && t.Parent == "" && t.sessionBytes() >= largeSessionFallbackBytes
 	effectiveUsed := used
 	if usageMissingLarge {
 		effectiveUsed = roles["omv"].window / 2
@@ -342,14 +384,18 @@ func turnBudget(t turn, p policy) string {
 		role = "inspect"
 	}
 	line := strings.Replace(budgetLine(role, roles), "OMV budget", "OMV turn budget", 1)
-	if used > 0 && main.window > 0 {
-		pct := min(999, used*100/main.window)
+	if live && role != "omv" && role != "inspect" {
+		line += fmt.Sprintf(" Worker context %s/%s.", formatTokens(self.Entry.Session.Usage.Total), formatTokens(roles[role].window))
+	} else if (used > 0 || live) && main.window > 0 {
+		pct := min(999, int(float64(used)/float64(main.window)*100+1e-8))
 		line += fmt.Sprintf(" Context %s/%s (%d%%).", formatTokens(used), formatTokens(main.window), pct)
 	} else if usageMissingLarge {
 		line += fmt.Sprintf(" Context usage n/a (session >=256KiB on %s window).", formatTokens(main.window))
+	} else if c.harness && role == "omv" {
+		line += " Context usage n/a. Keep tool outputs narrow."
 	}
 	if main.source == fallbackSource && (role == "omv" || role == "inspect") && t.Parent == "" && t.InputKind == "user" && used == 0 {
-		line += " Context window is not set in Vibe config (using 128K fallback). Ask the user once (with ask_user_question if available) for this model's actual context window in tokens (e.g. 200k), and note they can save max_context_length in Vibe config.toml or run omv install --context <N>."
+		line += " Context window unknown (using 128K fallback). Ask the user once (with ask_user_question if available) for this model's actual context window in tokens (e.g. 200k), and note they can save max_context_length in the host config or set --context on the same installation."
 	}
 	if role == "omv" {
 		singleModel := roles["fixer"].alias == main.alias && roles["oracle"].alias == main.alias

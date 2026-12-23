@@ -37,7 +37,7 @@ def snapshot(root):
     }
 
 
-def exercise(base, old, new, packs, user, static, remove_disabled):
+def exercise(base, old, new, packs, user, static, remove_disabled, plugin_only):
     project = base / "project with spaces"
     project.mkdir()
     home = base / "user"
@@ -63,20 +63,22 @@ def exercise(base, old, new, packs, user, static, remove_disabled):
             timeout=30,
         )
 
-    if user:
-        (home / "agents").mkdir(parents=True)
-        (home / "agents/omv.toml").write_text("# user's primary agent\n")
-        (home / "config.toml").write_text("# keep this configuration\n")
+    if plugin_only:
+        (root / "agents").mkdir(parents=True)
+        (root / "agents/omv.toml").write_text("# user's primary agent\n")
+        (root / "config.toml").write_text("# keep this configuration\n")
     initial = snapshot(base)
     options = [
         "--model",
         "oracle=local-review",
         "--context",
         "64k",
+        "--context-bytes",
+        "200KiB",
         "--mode",
         "static" if static else "auto",
     ]
-    if user:
+    if plugin_only:
         options.append("--plugin-only")
     if packs:
         options.extend(["--with", "all"])
@@ -85,25 +87,30 @@ def exercise(base, old, new, packs, user, static, remove_disabled):
     run(old[0], "doctor")
     before = snapshot(base)
     exe, version = new
-    plan = json.loads(run(exe, "install", "--dry-run", "--json"))
+    plan = json.loads(run(exe, "upgrade", "--dry-run", "--json"))
     if not (
         plan["previous_version"] == old[1]
         and plan["version"] == version
-        and plan["inspect_agent"] == (not user)
+        and plan["inspect_agent"] == (not plugin_only)
+        and plan["shortcut"]
         and plan["would_change"]
         and snapshot(base) == before
     ):
         raise RuntimeError("Unexpected upgrade preview")
-    run(exe, "install")
+    run(exe, "upgrade")
+    if json.loads(run(exe, "upgrade", "--dry-run", "--json"))["would_change"]:
+        raise RuntimeError("Repeated upgrade would change files")
     run(exe, "doctor")
     receipt = root / ".omv-slim.json"
     saved = json.loads(receipt.read_bytes())
     if not (
         saved["version"] == version
-        and saved["plugin_only"] == user
-        and (root / "agents/omv-inspect.toml").exists() == (not user)
+        and saved["plugin_only"] == plugin_only
+        and (root / "agents/omv-inspect.toml").exists() == (not plugin_only)
         and saved["models"] == {"oracle": "local-review"}
         and saved["contexts"] == {"omv": 64000}
+        and saved["context_bytes"] == 204800
+        and (root / "skills/omv/SKILL.md").is_file()
         and saved["mode"] == ("static" if static else "auto")
         and set(saved.get("packs", []))
         == ({"matt", "ponytail", "pstack"} if packs else set())
@@ -124,8 +131,9 @@ def exercise(base, old, new, packs, user, static, remove_disabled):
             if (
                 "disabled" not in status
                 or plugin.exists()
+                or (root / "skills/omv").exists()
                 or (root / "agents/omv-inspect.toml").exists()
-                or (not user and (root / "agents/omv.toml").exists())
+                or (not plugin_only and (root / "agents/omv.toml").exists())
             ):
                 raise RuntimeError("Active paths remain after disable")
         elif snapshot(base) != active:
@@ -138,7 +146,7 @@ def exercise(base, old, new, packs, user, static, remove_disabled):
     verify(
         snapshot(base) == initial,
         f"{old[1]} -> {version}, user={user}, static={static}, packs={packs}, "
-        f"remove_disabled={remove_disabled}, original tree restored",
+        f"plugin_only={plugin_only}, remove_disabled={remove_disabled}, original tree restored",
     )
 
 
@@ -152,8 +160,9 @@ def main(previous, candidate):
         for user in (False, True):
             for static in (False, True):
                 for disabled in (False, True):
-                    with tempfile.TemporaryDirectory(dir=tmp) as work:
-                        exercise(Path(work), old, new, packs, user, static, disabled)
+                    for plugin_only in (False, True):
+                        with tempfile.TemporaryDirectory(dir=tmp) as work:
+                            exercise(Path(work), old, new, packs, user, static, disabled, plugin_only)
 
 
 if __name__ == "__main__":

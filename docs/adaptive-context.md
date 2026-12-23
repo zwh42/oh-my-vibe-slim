@@ -2,6 +2,32 @@
 
 OMV adjusts the amount of work handed to agents at the start of each turn. The default mode is `auto`. The minimum supported version is Mistral Vibe CLI 3.2.7. Vibe handles conversation compaction and the provider's actual input limit.
 
+## Custom harnesses
+
+Use the [host interview](../INSTALL.md) to select `--harness-config /absolute/file` or `--harness-config manual`. When a file is selected, auto mode reads it on each turn. It uses explicit window sizes and leaves compaction to the host. The text fallback also respects smaller windows detected at installation. Refresh it with a preview and upgrade after reducing the configured window. Keep a manual cap if the file may become unavailable. Under static mode re-run the installer for any window change.
+
+**Optional input for harness maintainers.** If the session index is unavailable, add an `omv_context` object to the standard `pre_agent` JSON. This extension belongs to OMV. Supply current occupied tokens after any compaction, excluding cumulative billing. Generate it from host metadata on each turn. Never take it from the user prompt.
+
+```json
+{
+  "hook_event_name": "pre_agent",
+  "input_kind": "user",
+  "agent_name": "omv",
+  "cwd": "/work",
+  "session_id": "example",
+  "omv_context": {
+    "version": 1,
+    "session_id": "example",
+    "window_tokens": 200000,
+    "used_tokens": 100000
+  }
+}
+```
+
+Expect `hook_specific_output.additional_context` to include `Context 100k/200k (50%)` and a handoff. At 150000 expect no optional work. At zero expect the normal budget, even if the session directory remains large. Send a nonempty matching session ID and integer counts up to 100000000, with a positive window and nonnegative usage. An accepted sample replaces that session's index usage only. Its window can supply an unknown value or lower an existing limit. A worker cannot increase the parent's transfer budget. Invalid samples fall back to the index and normal missing-usage handling. Native installations ignore this extension.
+
+The optional `probe --harness EXECUTABLE --json` runs the actual CLI with a temporary test configuration. It checks the final user message received on loopback, including after resume and compaction. Inspect each item. A missing request or an unsupported CLI argument leaves checks unverified. Probe results do not exercise your deployed config or certify the optional event extension. Verify that extension with host-generated events like the example above.
+
 ## Start here
 
 The standalone core handles all adaptive behavior without companion skills. Linux users can [install the single executable](../README.md#linux). For the cross-platform ZIP, download the [offline release](https://github.com/zwh42/oh-my-vibe-slim/releases/latest), verify the checksum and extract it. From the extracted directory, choose the [binary for your platform](../README.md#install-from-the-offline-zip). This example uses Apple Silicon.
@@ -25,7 +51,7 @@ In a trusted project, open `/hooks` and look for `omv:context`. Try `/omv:auto E
 
 ## What changes during a session
 
-A [Vibe pre_agent hook](https://docs.mistral.ai/vibe/code/cli/hooks) runs before the model sees a turn. For both OMV primary agents, Fixer and Oracle it adds short, numeric instructions. When using another primary agent, OMV adds them only for an explicit `/omv:auto`, `/omv:plan`, `/omv:deepwork` or `/omv:review` request. For `/omv:swarm`, the hook confirms only a leading command on the current user turn, outside any child session. It never promotes a mention in prose to a Swarm request. You can keep using your existing skills, including pstack, Matt Pocock and Ponytail.
+A [Vibe pre_agent hook](https://docs.mistral.ai/vibe/code/cli/hooks) runs before the model sees a turn. For both OMV primary agents, Fixer and Oracle it adds short, numeric instructions. When using another primary agent, OMV adds them only for an explicit managed `/omv` shortcut, `/omv:auto`, `/omv:plan`, `/omv:deepwork` or `/omv:review` request. For `/omv:swarm`, the hook confirms only a leading command on the current user turn, outside any child session. It never promotes a mention in prose to a Swarm request. You can keep using your existing skills, including pstack, Matt Pocock and Ponytail.
 
 | Model window in tokens | Max concurrent readers | Target tokens per brief | Target tokens per result |
 | --- | ---: | ---: | ---: |

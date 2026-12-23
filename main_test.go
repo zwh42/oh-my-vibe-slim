@@ -158,7 +158,7 @@ func TestConflicts(t *testing.T) {
 }
 
 func TestTampering(t *testing.T) {
-	for _, name := range []string{plugin + "/plugin.json", primary, receipt, plugin + "/extra.txt", "missing"} {
+	for _, name := range []string{plugin + "/plugin.json", primary, receipt, plugin + "/extra.txt", shortcutFile, "missing"} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
 			execute(t, dir, "install")
@@ -170,7 +170,7 @@ func TestTampering(t *testing.T) {
 			} else {
 				write(t, filepath.Join(base, name), "changed")
 			}
-			for _, cmd := range []string{"doctor", "uninstall", "install"} {
+			for _, cmd := range []string{"doctor", "uninstall", "install", "upgrade"} {
 				refuse(t, dir, cmd)
 			}
 			if name != "missing" && read(t, filepath.Join(base, name)) != "changed" {
@@ -201,11 +201,12 @@ func TestSymlinks(t *testing.T) {
 }
 
 func TestRollback(t *testing.T) {
-	for fail := 1; fail <= 8; fail++ {
+	for fail := 1; fail <= 10; fail++ {
 		dir := t.TempDir()
 		execute(t, dir, "install")
 		base := filepath.Join(dir, ".vibe")
 		files, _ := render(false, aliases{"omv": "other"})
+		addShortcut(files)
 		files[receipt] = []byte("staged")
 		calls := 0
 		err := replace(base, record(files, false, nil), files, func(from, to string) error {

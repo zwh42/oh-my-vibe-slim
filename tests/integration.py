@@ -338,6 +338,19 @@ max_context_length = 1048576
             print(proc.stderr, file=sys.stderr)
         return [messages for _, messages in requests[start:]]
 
+    def check_shortcut(scope):
+        calls = invoke("/omv OMV_SELECT_plan", "--agent", "default")
+        user = user_context(calls[0])
+        outputs = [m["content"] for m in calls[-1] if m["role"] == "tool"]
+        check(
+            user.count("<skill_content ") == 1
+            and '<skill_content name="omv"' in user
+            and "Route silently" in user and "OMV turn budget (" in user
+            and SWARM_CONFIRMATION not in user
+            and len(outputs) == 1 and "Stay read-only" in outputs[0],
+            f"{scope} /omv loads the auto workflow, hook and namespaced plan",
+        )
+
     def inspect_agent(mode):
         marker = project / "inspect-mcp.txt"
         config = vh / "config.toml"
@@ -395,6 +408,7 @@ args = {json.dumps(args)}
             raise RuntimeError("FAIL " + message)
         print("PASS", message)
 
+    check_shortcut("project")
     check(parent and "omv:deepwork" in str(parent[0][0]), "omv agent and skill discovery")
     check(
         user_context(parent[0]).count(SWARM_BODY) == 1
@@ -727,6 +741,25 @@ args = {json.dumps(args)}
     config.write_text(original)
     manage("install")
     compatibility.exercise(home, project, manage, invoke, check, WITH_PACKS)
+    # A standalone /omv cannot prove that the plugin was discovered. Exercise
+    # both under a normal primary agent, without a trusted project layer.
+    (vh / "trusted_folders.toml").write_text("untrusted = " + json.dumps([str(project.resolve())]))
+
+    def user_manage(action, *options):
+        subprocess.run([str(BINARY), action, "--user", *options], cwd=project, env=env, check=True)
+
+    user_manage("install", "--plugin-only")
+    user_manage("upgrade")
+    user_manage("doctor")
+    check_shortcut("user in an untrusted project")
+    user_manage("disable")
+    check(not (vh / "skills/omv").exists() and not (vh / "plugins/omv").exists(),
+          "user disable parks both entry points")
+    user_manage("enable")
+    check_shortcut("re-enabled user")
+    user_manage("uninstall")
+    check(not (vh / "skills/omv").exists() and not (vh / "plugins/omv").exists(),
+          "user removal leaves neither entry point")
     check(
         (project / "sample.txt").exists() and not (project / ".vibe/plugins/omv").exists(),
         "uninstall kept the fixture",
