@@ -65,6 +65,18 @@ printf '%s  %s\n' "$digest" "$baseline" > "$tar_dir/$baseline.sha256"
 sudo /usr/bin/unshare --net --setgid "$(id -g)" --setuid "$(id -u)" \
   -- "$(command -v python)" tests/upgrade.py "$tar_dir/$baseline" "$archive"
 
+"$exe" detect --harness "$PWD/tests/skill_host.py" --json > "$tar_dir/skills.json"
+python - "$tar_dir/skills.json" <<'PYTHON'
+import json
+import sys
+
+with open(sys.argv[1]) as data:
+    result = json.load(data)
+assert result["recommendation"] == "skill-only", result
+for key in ("plugin", "hooks", "live_usage", "delegation"):
+    assert result["capabilities"][key]["status"] == "unverified", result
+PYTHON
+
 python -m pip install --disable-pip-version-check "mistral-vibe==${3:?expected Vibe version}"
 vibe --version
 "$exe" probe --harness "$(command -v vibe)" --json

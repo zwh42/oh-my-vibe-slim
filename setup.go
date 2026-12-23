@@ -33,26 +33,31 @@ func guide(args []string, out io.Writer) error {
 // The same validated dry run backs the agent's JSON and the terminal wizard.
 // No config contents, credentials or automatically discovered aliases are emitted.
 type installPlan struct {
-	HarnessConfig string                   `json:"harness_config,omitempty"`
-	TextBytes     int                      `json:"context_bytes"`
-	Version       string                   `json:"version"`
-	Edition       string                   `json:"edition"`
-	VibeCLI       string                   `json:"vibe_cli"`
-	Previous      string                   `json:"previous_version,omitempty"`
-	Scope         string                   `json:"scope"`
-	Directory     string                   `json:"directory"`
-	Mode          string                   `json:"mode"`
-	Shortcut      bool                     `json:"shortcut"`
-	InspectAgent  bool                     `json:"inspect_agent"`
-	PluginOnly    bool                     `json:"plugin_only"`
-	Packs         []string                 `json:"packs"`
-	Models        aliases                  `json:"model_overrides"`
-	Contexts      windows                  `json:"context_overrides"`
-	Roles         map[string]windowPreview `json:"roles"`
-	CompactTip    int                      `json:"recommended_compact_threshold,omitempty"`
-	SettingsError bool                     `json:"settings_unreadable"`
-	Count         int                      `json:"file_count"`
-	Changes       bool                     `json:"would_change"`
+	Delivery         string                   `json:"delivery"`
+	PreviousDelivery string                   `json:"previous_delivery,omitempty"`
+	EntryPoints      []string                 `json:"entry_points"`
+	Tradeoff         string                   `json:"tradeoff,omitempty"`
+	Hooks            bool                     `json:"installs_hooks"`
+	HarnessConfig    string                   `json:"harness_config,omitempty"`
+	TextBytes        int                      `json:"context_bytes"`
+	Version          string                   `json:"version"`
+	Edition          string                   `json:"edition"`
+	VibeCLI          string                   `json:"vibe_cli"`
+	Previous         string                   `json:"previous_version,omitempty"`
+	Scope            string                   `json:"scope"`
+	Directory        string                   `json:"directory"`
+	Mode             string                   `json:"mode"`
+	Shortcut         bool                     `json:"shortcut"`
+	InspectAgent     bool                     `json:"inspect_agent"`
+	PluginOnly       bool                     `json:"plugin_only"`
+	Packs            []string                 `json:"packs"`
+	Models           aliases                  `json:"model_overrides"`
+	Contexts         windows                  `json:"context_overrides"`
+	Roles            map[string]windowPreview `json:"roles"`
+	CompactTip       int                      `json:"recommended_compact_threshold,omitempty"`
+	SettingsError    bool                     `json:"settings_unreadable"`
+	Count            int                      `json:"file_count"`
+	Changes          bool                     `json:"would_change"`
 }
 
 type windowPreview struct {
@@ -87,7 +92,14 @@ func preview(args []string) (installPlan, error) {
 }
 
 func showPlan(out io.Writer, plan installPlan, tr func(string, string) string) {
-	fmt.Fprintf(out, "\nOMV %s %s | %s | %s\n", plan.Version, plan.Edition, plan.Mode, plan.Directory)
+	fmt.Fprintf(out, "\nOMV %s %s | %s | %s\n", plan.Version, plan.Edition, plan.Delivery+" / "+plan.Mode, plan.Directory)
+	if plan.Tradeoff != "" {
+		if plan.Delivery == skillOnly {
+			fmt.Fprintln(out, tr(plan.Tradeoff, "切换到独立技能后会移除受管插件、钩子和代理。保留原插件配置，切回时恢复。"))
+		} else {
+			fmt.Fprintln(out, tr(plan.Tradeoff, "切换到插件后，独立入口会变成快捷技能。需要宿主支持插件。"))
+		}
+	}
 	if plan.HarnessConfig != "" {
 		fmt.Fprintln(out, tr("Harness context source", "宿主上下文来源"), plan.HarnessConfig)
 	}
@@ -96,12 +108,16 @@ func showPlan(out io.Writer, plan installPlan, tr func(string, string) string) {
 	} else {
 		fmt.Fprintln(out, tr("The installation already matches this plan.", "当前安装已与预览一致。"))
 	}
-	if plan.Shortcut {
+	if plan.Delivery == skillOnly {
+		fmt.Fprintln(out, tr("Standalone omv skill. Use the host's skill invocation. No hooks or agents.", "独立 omv 技能，按宿主的实际方式调用。无钩子或代理。"))
+	} else if plan.Shortcut {
 		fmt.Fprintln(out, tr("Commands include /omv and /omv:auto.", "可用入口包括 /omv 和 /omv:auto。"))
 	} else {
 		fmt.Fprintln(out, tr("Skipping /omv to preserve existing skills. Use /omv:auto.", "保留已有技能，跳过 /omv，请用 /omv:auto。"))
 	}
-	if plan.Mode == "auto" {
+	if plan.Delivery == skillOnly && plan.Mode == "auto" {
+		fmt.Fprintln(out, tr("Use host-visible occupancy or mark usage unknown.", "使用宿主可见的当前占用，缺失时标为未知。"))
+	} else if plan.Mode == "auto" {
 		fmt.Fprintln(out, tr("Live budgets require pre_agent and host usage data.", "逐轮调整预算需要宿主提供 pre_agent 钩子和用量信息。"))
 	} else {
 		fmt.Fprintln(out, tr("Budgets stay fixed until reinstallation.", "预算固定，重新安装才会更新。"))
@@ -130,7 +146,10 @@ func showPlan(out io.Writer, plan installPlan, tr func(string, string) string) {
 		fmt.Fprintln(out, tr("Retained packs", "保留的可选包"), strings.Join(plan.Packs, ", "))
 	}
 	for _, role := range []string{"omv", "fixer", "oracle"} {
-		w := plan.Roles[role]
+		w, ok := plan.Roles[role]
+		if !ok {
+			continue
+		}
 		source := w.Source
 		if alias := plan.Models[role]; alias != "" {
 			fmt.Fprintf(out, "  %s → %s\n", role, alias)
@@ -164,6 +183,8 @@ func setup(args []string, in io.Reader, out io.Writer) error {
 	lang := flags.String("lang", "en", "en or zh-CN")
 	project := flags.String("project", "", "project root")
 	user := flags.Bool("user", false, "user installation")
+	testHost := flags.String("detect", "", "probe this trusted executable before choosing delivery")
+	delivery := flags.String("delivery", "", "plugin or skill-only")
 	custom := flags.Bool("harness", false, "configure a custom harness")
 	dry := flags.Bool("dry-run", false, "preview only")
 	if err := flags.Parse(args); errors.Is(err, flag.ErrHelp) {
@@ -173,7 +194,7 @@ func setup(args []string, in io.Reader, out io.Writer) error {
 		return err
 	}
 	if flags.NArg() != 0 || (*user && *project != "") || (*lang != "en" && *lang != "zh-CN") {
-		return errors.New("usage: omv setup [--harness] [--lang en|zh-CN] [--project DIR | --user] [--dry-run]")
+		return errors.New("usage: omv setup [--detect EXECUTABLE] [--delivery plugin|skill-only] [--harness] [--lang en|zh-CN] [--project DIR | --user] [--dry-run]")
 	}
 	tr := func(en, zh string) string {
 		if *lang == "zh-CN" {
@@ -225,13 +246,78 @@ func setup(args []string, in io.Reader, out io.Writer) error {
 		target = []string{"--project", *project}
 	}
 	action := "install"
+	var plan installPlan
 	options := append([]string{}, target...)
+	if *testHost != "" {
+		d, err := probeCapabilities(*testHost)
+		if err != nil {
+			return err
+		}
+		if *lang == "zh-CN" {
+			fmt.Fprintln(out, "隔离回环测试结果，实际部署需另行验证。")
+			labels := map[string]string{"plugin": "插件加载", "skill_discovery": "独立技能发现", "skill_invocation": "独立技能调用", "hooks": "钩子", "live_usage": "当前用量", "delegation": "委派"}
+			statuses := map[string]string{"supported": "支持", "unsupported": "不支持", "unverified": "未验证"}
+			for _, key := range capabilities {
+				item := d.Capabilities[key]
+				evidence := strings.NewReplacer("Loopback ", "回环检查 ", " = pass", " 通过", " = fail", " 未通过", " = unverified", " 无法核实").Replace(item.Evidence)
+				if key == "delegation" {
+					evidence = "隔离环境已关闭委派，实际权限需单独核对"
+				}
+				fmt.Fprintf(out, "%s　%s（%s）\n", labels[key], statuses[item.Status], evidence)
+			}
+			switch d.Recommendation {
+			case pluginDelivery:
+				fmt.Fprintln(out, "建议 plugin，已确认插件加载。钩子和用量请分别核对。")
+			case skillOnly:
+				fmt.Fprintln(out, "建议 skill-only，已确认独立技能可发现并调用，插件加载未确认。")
+			default:
+				fmt.Fprintln(out, "尚无已确认的入口。")
+			}
+		} else if err := showDetection(d, false, out); err != nil {
+			return err
+		}
+		if *delivery == "" {
+			base := vibeHome()
+			if !*user {
+				base = filepath.Join(*project, ".vibe")
+			}
+			if err := checkDirs(base); err != nil {
+				return err
+			}
+			prev, err := inspect(base)
+			if err != nil {
+				return err
+			}
+			if prev != nil {
+				*delivery = prev.Delivery
+				fmt.Fprintln(out, tr("Keeping installed delivery", "保留已安装方式"), *delivery)
+			} else {
+				if d.Recommendation == "" {
+					return errors.New(tr("Check a working entry point with the actual host first. No changes made", "请先确认实际宿主可用的入口，未写入文件"))
+				}
+				answer, err := ask(tr("Enter accepts this recommendation, or choose plugin, skill-only or q to cancel", "回车接受建议，或输入 plugin、skill-only，q 取消") + "\n> ")
+				if err != nil {
+					return err
+				}
+				if answer == "q" {
+					return cancel()
+				}
+				if answer == "" {
+					answer = d.Recommendation
+				}
+				*delivery = answer
+			}
+		}
+	}
+	if *delivery != "" {
+		options = append(options, "--delivery", *delivery)
+	}
 	if *custom {
 		root := vibeHome()
 		if !*user {
 			root = filepath.Join(*project, ".vibe")
 		}
-		fmt.Fprintln(out, tr("Confirm the root containing plugins/. For a different user root restart with VIBE_HOME. Never paste credentials or config contents.", "请核对包含 plugins/ 的目录。用户级路径不同请设置 VIBE_HOME 后重启向导。不要粘贴密钥或配置正文。"), root)
+		fmt.Fprintln(out, tr("Confirm the root containing the selected plugins/ or skills/. For a different user root restart with VIBE_HOME. Never paste credentials or config contents.", "请核对包含所选 plugins/ 或 skills/ 的目录。用户级路径不同请设置 VIBE_HOME 后重启向导。不要粘贴密钥或配置正文。"), root)
 		answer, err := ask(tr("Absolute harness TOML/JSON path, manual for a token window, Enter to keep an existing harness source, or q to cancel\n> ", "输入宿主 TOML/JSON 配置文件绝对路径，或输入 manual 手动设置窗口，回车沿用已有宿主来源，q 取消\n> "))
 		if err != nil {
 			return err
@@ -245,7 +331,8 @@ func setup(args []string, in io.Reader, out io.Writer) error {
 	}
 	initialArgs := len(options)
 	for {
-		plan, err := preview(options)
+		var err error
+		plan, err = preview(options)
 		if err != nil {
 			return err
 		}
@@ -265,7 +352,12 @@ func setup(args []string, in io.Reader, out io.Writer) error {
 				missing = append(missing, role)
 			}
 		}
-		if len(missing) > 0 {
+		if plan.Delivery == skillOnly {
+			if len(missing) > 0 {
+				fmt.Fprintln(out, tr("Window unknown. Using a 128K fallback.", "窗口未知，暂用 128K 保守档。"))
+			}
+			fmt.Fprintln(out, tr("Enter keeps the single model window. Set tokens or bytes (e.g. 200k bytes=200KiB), auto to clear the window, or q to cancel.", "回车保留当前单模型窗口，或输入实际 token 数及可选字节上限（例如 200k bytes=200KiB）。auto 清除窗口限制，q 取消。"))
+		} else if len(missing) > 0 {
 			fmt.Fprintf(out, tr(
 				"Context window was not found in host config for: %s (128K fallback).\nEnter the actual window in tokens (e.g. 200k oracle=128k) and/or bytes=200KB. Enter keeps the 128K fallback. q cancels.\n",
 				"未在宿主配置中找到以下角色的上下文窗口：%s（当前暂用 128K 保守档）。\n请输入实际支持的窗口大小（按本地服务真实 ctx-size，如 200k oracle=128k），可另加 bytes=200KB。回车保留 128K 保守档，q 取消。\n"),
@@ -297,8 +389,13 @@ func setup(args []string, in io.Reader, out io.Writer) error {
 				}
 				continue
 			}
+			if plan.Delivery == skillOnly && strings.Contains(value, "=") && !strings.HasPrefix(value, "omv=") {
+				fmt.Fprintln(out, tr("Skill-only uses one model. Enter a window such as 200k.", "独立技能仅使用一个模型，请输入 200k 等窗口值。"))
+				valid = false
+				break
+			}
 			if err := parsed.set(value); err != nil {
-				fmt.Fprintln(out, tr(err.Error(), "窗口格式无效。请使用 omv、fixer 或 oracle，输入 16k 到 100m 的值或 auto。"))
+				fmt.Fprintln(out, tr(err.Error(), "窗口格式无效。请输入 16k 到 100m 的值或 auto。"))
 				valid = false
 				break
 			}
@@ -333,6 +430,10 @@ func setup(args []string, in io.Reader, out io.Writer) error {
 		}
 		if err := run(append([]string{"doctor"}, target...), out); err != nil {
 			return fmt.Errorf("%s: %w", tr("installation finished but verification failed", "已安装，但本地检查未通过"), err)
+		}
+		if plan.Delivery == skillOnly {
+			fmt.Fprintln(out, tr("Local files verified. Test the omv skill in a fresh host session.", "本地文件已验证。请在宿主新会话中调用 omv 技能。"))
+			return nil
 		}
 		fmt.Fprintln(out, tr("Local files verified. Check /plugins and /omv: in a new Vibe session.", "本地文件已验证。请在新会话用 /plugins 和 /omv: 确认加载。"))
 		return nil

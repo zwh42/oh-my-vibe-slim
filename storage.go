@@ -22,6 +22,7 @@ type createdDirs struct {
 }
 
 type installation struct {
+	Delivery      string            `json:"delivery,omitempty"`
 	HarnessConfig string            `json:"harness_config,omitempty"`
 	TextBytes     int               `json:"context_bytes,omitempty"`
 	Created       createdDirs       `json:"created_dirs"`
@@ -63,6 +64,9 @@ func checkDirs(base string) error {
 
 // Only these fixed paths are moved. A receipt never supplies a destination.
 func (i *installation) roots() []string {
+	if i.Delivery == skillOnly {
+		return []string{shortcut, receipt}
+	}
 	names := []string{plugin}
 	if !i.PluginOnly {
 		names = append(names, primary)
@@ -146,7 +150,7 @@ func inspect(base string) (*installation, error) {
 	}
 	var prev installation
 	if json.Unmarshal(data, &prev) != nil || (prev.Format != 1 && prev.Format != 2) || (prev.Format == 2) != prev.Disabled || (prev.Mode != "" && prev.Mode != "auto" && prev.Mode != "static") || prev.Version == "" || prev.TextBytes < 0 || prev.TextBytes > maxTextBytes ||
-		prev.Files[plugin+"/plugin.json"] == "" || (prev.Files[primary] != "") == prev.PluginOnly {
+		!prev.validLayout() {
 		return nil, fmt.Errorf("invalid receipt: %s", path)
 	}
 	for role, n := range prev.Contexts {
@@ -210,6 +214,19 @@ func inspect(base string) (*installation, error) {
 	return &prev, nil
 }
 
+func (i *installation) validLayout() bool {
+	if i.Delivery == "" {
+		i.Delivery = pluginDelivery
+	}
+	switch i.Delivery {
+	case skillOnly:
+		return i.Files[shortcutFile] != "" && i.Files[plugin+"/plugin.json"] == "" && i.Files[primary] == ""
+	case pluginDelivery:
+		return i.Files[plugin+"/plugin.json"] != "" && (i.Files[primary] != "") != i.PluginOnly
+	}
+	return false
+}
+
 type renameFunc func(string, string) error
 
 // Stage and back up on the same filesystem. Reverse completed moves on error.
@@ -254,6 +271,11 @@ func transaction(base string, apply func(string, renameFunc) error, rename renam
 }
 
 func replace(base string, layout *installation, files map[string][]byte, rename renameFunc) error {
+	return replaceLayout(base, layout, layout, files, rename)
+}
+
+// Back up only verified roots, retiring obsolete ones in the same transaction.
+func replaceLayout(base string, old, layout *installation, files map[string][]byte, rename renameFunc) error {
 	return transaction(base, func(stage string, transfer renameFunc) error {
 		incoming := filepath.Join(stage, "new")
 		for name, data := range files {
@@ -274,16 +296,20 @@ func replace(base string, layout *installation, files map[string][]byte, rename 
 				}
 			}
 		}
-		for _, name := range layout.roots() {
-			dest := filepath.Join(base, location(name, layout.Disabled))
-			if _, err := os.Lstat(dest); err == nil {
+		if old != nil {
+			for _, name := range old.roots() {
+				dest := filepath.Join(base, location(name, old.Disabled))
 				if err := transfer(dest, filepath.Join(stage, "old", name)); err != nil {
 					return err
 				}
-			} else if !os.IsNotExist(err) {
-				return err
 			}
-			if files != nil {
+		}
+		if files != nil {
+			for _, name := range layout.roots() {
+				dest := filepath.Join(base, name)
+				if _, err := os.Lstat(dest); !os.IsNotExist(err) {
+					return fmt.Errorf("destination no longer vacant: %s", dest)
+				}
 				if err := transfer(filepath.Join(incoming, name), dest); err != nil {
 					return err
 				}

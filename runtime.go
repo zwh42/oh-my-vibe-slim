@@ -59,6 +59,7 @@ func addRuntime(files map[string][]byte, base string, p policy) error {
 	}
 	quoted, _ := json.Marshal(command)
 	quotedTool, _ := json.Marshal(toolCmd)
+	quotedUsage, _ := json.Marshal(strings.TrimSuffix(command, "context-hook") + "usage-hook")
 	// Vibe's deadline includes OS launch checks before the helper reaches
 	// main. Allow a slow first launch and let the turn continue on timeout.
 	files[hookPath] = []byte(fmt.Sprintf(`[[hooks]]
@@ -76,7 +77,15 @@ command = %s
 timeout = 5
 strict = false
 description = "Flag nonzero command exits, timeouts, truncation and tool errors without storing logs."
-`, quoted, quotedTool))
+
+[[hooks]]
+name = "usage"
+type = "post_llm"
+command = %s
+timeout = 5
+strict = false
+description = "Report high input pressure for OMV primary agents without changing responses."
+`, quoted, quotedTool, quotedUsage))
 	return nil
 }
 
@@ -272,8 +281,10 @@ func formatTokens(n int) string {
 	return fmt.Sprintf("%d", n)
 }
 
+const pressureRules = "Use current occupancy, never billing. Respect the smaller live window and hard caps. Unknown usage: say unknown, use short excerpts and checkpoint at phase boundaries. At 40% on windows up to 256K narrow reads. At 50% update the handoff and lower brief/result targets (1M+ to 4096/1536, 512K to 2048/1024, 256K to 1024/512, smaller to 512/320). At 75% use 512/320 and stop optional work. Apply pressure once. Recompute after compaction."
+
 func adjust(b roleBudget, used int) roleBudget {
-	if used <= 0 || used < b.window/2 {
+	if used <= 0 || used < b.window-b.window/2 {
 		return b
 	}
 	if used >= b.window-b.window/4 {
@@ -318,11 +329,7 @@ func sameOrWithin(cwd, projectVibe string) bool {
 	return false
 }
 
-func turnBudget(t turn, p policy) string {
-	role := t.role(p.Shortcut)
-	if t.Event != "pre_agent" || role == "" || !filepath.IsAbs(t.CWD) {
-		return ""
-	}
+func turnSettings(t turn, p policy, role string) (vibeSettings, aliases) {
 	// User plugins can run in untrusted folders. Only consult a project
 	// config when the active plugin was installed for this very project.
 	useProject := p.Project != "" && sameOrWithin(t.CWD, p.Project)
@@ -339,6 +346,14 @@ func turnBudget(t turn, p policy) string {
 	if t.Agent != "omv" && t.Agent != "omv-inspect" && role == "omv" {
 		delete(models, "omv")
 	}
+	return c, models
+}
+func turnBudget(t turn, p policy) string {
+	role := t.role(p.Shortcut)
+	if t.Event != "pre_agent" || role == "" || !filepath.IsAbs(t.CWD) {
+		return ""
+	}
+	c, models := turnSettings(t, p, role)
 	self := t.index(t.Session)
 	limits := p.Contexts
 	live := false
@@ -367,7 +382,7 @@ func turnBudget(t turn, p policy) string {
 	usageMissingLarge := !live && used == 0 && (role == "omv") && t.Parent == "" && t.sessionBytes() >= largeSessionFallbackBytes
 	effectiveUsed := used
 	if usageMissingLarge {
-		effectiveUsed = roles["omv"].window / 2
+		effectiveUsed = roles["omv"].window - roles["omv"].window/2
 	}
 	main := adjust(roles["omv"], effectiveUsed)
 	roles["omv"] = main
@@ -391,8 +406,8 @@ func turnBudget(t turn, p policy) string {
 		line += fmt.Sprintf(" Context %s/%s (%d%%).", formatTokens(used), formatTokens(main.window), pct)
 	} else if usageMissingLarge {
 		line += fmt.Sprintf(" Context usage n/a (session >=256KiB on %s window).", formatTokens(main.window))
-	} else if c.harness && role == "omv" {
-		line += " Context usage n/a. Keep tool outputs narrow."
+	} else if role == "omv" || role == "inspect" {
+		line += " Context usage n/a. Keep tool outputs narrow. Checkpoint at phase boundaries."
 	}
 	if main.source == fallbackSource && (role == "omv" || role == "inspect") && t.Parent == "" && t.InputKind == "user" && used == 0 {
 		line += " Context window unknown (using 128K fallback). Ask the user once (with ask_user_question if available) for this model's actual context window in tokens (e.g. 200k), and note they can save max_context_length in the host config or set --context on the same installation."
@@ -418,11 +433,11 @@ func turnBudget(t turn, p policy) string {
 		line += " OMV verified the leading /omv:swarm command for this turn only. Use it only with its supplied skill."
 	}
 	// Early gentle nudge at 40% for <=256K models before hitting 50% step-down.
-	if (role == "omv" || role == "inspect") && used > 0 && main.window <= 256000 && used >= main.window*2/5 && used < main.window/2 {
+	if (role == "omv" || role == "inspect") && pressurePhase(main, &used) == "narrow" {
 		line += " Keep tool outputs narrow (line ranges, single tests, --stat)."
 	}
 	// Leave a copyable checkpoint before compaction without persisting session data.
-	if (role == "omv" || role == "inspect") && effectiveUsed > 0 && effectiveUsed >= main.window/2 {
+	if (role == "omv" || role == "inspect") && effectiveUsed > 0 && effectiveUsed >= main.window-main.window/2 {
 		line += " For unfinished work, leave a short handoff in chat: latest request, cancellations, scope, decisions, worktree, paths, evidence by ID, pending effects, next check. Recheck permissions, writer and local edits on resume."
 		if used >= main.window-main.window/4 {
 			line += " Close current check. Start no optional work. Respect native goal limits."
@@ -449,6 +464,7 @@ type toolEvent struct {
 	Tool   string         `json:"tool_name"`
 	Status string         `json:"tool_status"`
 	Output map[string]any `json:"tool_output"`
+	Text   string         `json:"tool_output_text"`
 }
 
 func isShellTool(name string) bool {
@@ -489,7 +505,7 @@ func boolField(m map[string]any, keys ...string) bool {
 	return false
 }
 
-// Stateless post_tool guardrail: never infers success, never reads/writes disk,
+// Stateless post_tool guardrail: never infers success, never persists results,
 // and never echoes tool output content. Flags only objective failures/truncation.
 func toolGuard(ev toolEvent) string {
 	if ev.Event != "post_tool" {
@@ -516,7 +532,7 @@ func toolGuard(ev toolEvent) string {
 	if truncated {
 		return "[OMV] Tool output was truncated (incomplete evidence). Narrow the command or range (single test, --stat, line range, or omv clip --head-tail) before concluding."
 	}
-	if status == "error" || status == "failed" {
+	if status == "error" || status == "failure" || status == "failed" {
 		if isEditTool(ev.Tool) {
 			return "[OMV] Edit failed. Re-read the target lines with read_file before retrying; stop after two equivalent failures."
 		}
@@ -528,8 +544,62 @@ func toolGuard(ev toolEvent) string {
 func toolHook(in io.Reader, out io.Writer) {
 	var ev toolEvent
 	if json.NewDecoder(io.LimitReader(in, 2<<20)).Decode(&ev) == nil {
-		if line := toolGuard(ev); line != "" {
+		line := toolGuard(ev)
+		if line == "" && ev.Event == "post_tool" && len(ev.Text) > 0 {
+			var p policy
+			if readSmallJSON(policyName, &p) && p.TextBytes > 0 && len(ev.Text) > p.TextBytes {
+				line = "[OMV] Result exceeds the excerpt cap. Keep its source and exit status. Use a narrow range for follow-up and do not paste the full result."
+			}
+		}
+		if line != "" {
 			json.NewEncoder(out).Encode(map[string]any{"hook_specific_output": map[string]string{"additional_context": line}})
+			return
+		}
+	}
+	fmt.Fprintln(out, "{}")
+}
+
+// post_llm exposes per-call usage, not a mutable message list. Report only a
+// new pressure band relative to the latest session index. Never retry a call.
+func usageNotice(t turn, p policy, input int) string {
+	if t.Event != "post_llm" || (t.Agent != "omv" && t.Agent != "omv-inspect") || input <= 0 || input > 100000000 || !filepath.IsAbs(t.CWD) {
+		return ""
+	}
+	c, models := turnSettings(t, p, "omv")
+	s := t.index(t.Session)
+	s.apply(&c, models, "omv")
+	b := resolve(c, models, p.Contexts)["omv"]
+	if b.source == fallbackSource {
+		return ""
+	}
+	previous := s.Entry.Session.Usage.Total
+	if input <= previous {
+		return ""
+	}
+	phase := pressurePhase(b, &input)
+	if phase == pressurePhase(b, &previous) {
+		return ""
+	}
+	switch phase {
+	case "critical":
+		return fmt.Sprintf("OMV input %s/%s. Finish the current check and defer optional work.", formatTokens(input), formatTokens(b.window))
+	case "handoff":
+		return fmt.Sprintf("OMV input %s/%s. Checkpoint unfinished work.", formatTokens(input), formatTokens(b.window))
+	}
+	return ""
+}
+
+func usageHook(in io.Reader, out io.Writer) {
+	var ev struct {
+		turn
+		Usage struct {
+			Input int `json:"input_tokens"`
+		} `json:"usage"`
+	}
+	var p policy
+	if json.NewDecoder(io.LimitReader(in, 8<<20)).Decode(&ev) == nil && (ev.Agent == "omv" || ev.Agent == "omv-inspect") && readSmallJSON(policyName, &p) {
+		if message := usageNotice(ev.turn, p, ev.Usage.Input); message != "" {
+			json.NewEncoder(out).Encode(map[string]string{"system_message": message})
 			return
 		}
 	}

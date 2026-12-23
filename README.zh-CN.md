@@ -2,7 +2,27 @@
 
 [English](README.md) · [下载离线包](https://github.com/zwh42/oh-my-vibe-slim/releases/latest) · [版本记录](CHANGELOG.md)
 
-**最低支持版本为 Mistral Vibe CLI 3.2.7。** 一个支持工具调用的模型即可。安装后，在 Vibe 里输入 **`/omv` 加上你要做的事**，也可继续用 `/omv:auto`。使用 `vibe --agent omv` 启动时也可以直接描述任务。
+## 先选择交付方式
+
+1.11.0 的安装 Agent 先检查实际宿主，再按[安装指南](INSTALL.zh-CN.md)推荐交付方式。可用 `omv detect --harness /实际程序路径 --json` 对可信的兼容 CLI 做隔离回环测试，也可用 `omv detect --observations --json` 整理本机已核实的证据。探测不改部署目录。
+
+| 已确认的能力 | 建议 | 新装参数 |
+| --- | --- | --- |
+| 能加载插件 | Plugin，保留命名空间命令及可选钩子 | `--delivery plugin` |
+| 能发现并调用独立技能，插件未知或不可用 | Skill-only，使用宿主自身的 omv 技能调用方式 | `--delivery skill-only` |
+| 两者都未确认 | 先在新会话核对一个可用入口 | 暂不推荐 |
+
+```sh
+omv install --user --delivery skill-only --context 200k --dry-run --json
+omv install --user --delivery skill-only --context 200k
+omv doctor --user
+```
+
+示例假设实际窗口为 200K。用户级可指定包含 `skills/` 的 `VIBE_HOME`。Skill-only 只管理一个技能目录和安装记录，支持单模型，若无法打开随附的工作流文件，也能按照入口里的简版步骤执行。`--plugin-only` 仍是 Plugin 的选项。升级默认保留现有交付方式。显式切换前用 `omv upgrade --user --delivery skill-only --dry-run --json` 检查影响。
+
+两种入口默认按任务选步骤。修复先复现，性能优化先测基准，重构检查行为一致性，计划和审查保持只读。用户指定的方法优先，Swarm 仍仅限插件手动调用。`--mode auto` 单独控制预算。没有当前占用时，报告未知、缩短摘录、分阶段交接。自定义宿主还可接入[增量检查点与历史筛选](docs/adaptive-context.md#context-projection)。以下插件命令仅适用于 Plugin。
+
+**Vibe 插件最低支持版本为 Mistral Vibe CLI 3.2.7。** 一个支持工具调用的模型即可。安装后，在 Vibe 里输入 **`/omv` 加上你要做的事**，也可继续用 `/omv:auto`。使用 `vibe --agent omv` 启动时也可以直接描述任务。
 
 ```text
 /omv 空筛选为什么没有结果？先查原因，不要改代码
@@ -104,7 +124,7 @@ VIBE_HOME="/宿主根目录" ./install.sh setup --harness --user --lang zh-CN
 | `x86_64` | [omv-linux-amd64](https://github.com/zwh42/oh-my-vibe-slim/releases/latest/download/omv-linux-amd64) | [SHA-256](https://github.com/zwh42/oh-my-vibe-slim/releases/latest/download/omv-linux-amd64.sha256) |
 | `aarch64` 或 `arm64` | [omv-linux-arm64](https://github.com/zwh42/oh-my-vibe-slim/releases/latest/download/omv-linux-arm64) | [SHA-256](https://github.com/zwh42/oh-my-vibe-slim/releases/latest/download/omv-linux-arm64.sha256) |
 
-在两个文件所在目录运行以下命令，先把 `PROJECT` 改为已有项目路径。安装后请保留程序，便于检查、升级和卸载。Linux 离线环境如仅有 `tar` 与 `gzip`（无需 `unzip`、静态链接无 glibc 依赖、支持标准 x86-64 与 ARM64），也可直接下载 `oh-my-vibe-slim-1.10.0-linux-offline.tar.gz`（或扩展版 `oh-my-vibe-slim-1.10.0-linux-with-packs-offline.tar.gz`）及对应 `.sha256`，解压后运行 `./install.sh install --project "$PROJECT"`。
+在两个文件所在目录运行以下命令，先把 `PROJECT` 改为已有项目路径。安装后请保留程序，便于检查、升级和卸载。Linux 离线环境如仅有 `tar` 与 `gzip`（无需 `unzip`、静态链接无 glibc 依赖、支持标准 x86-64 与 ARM64），也可直接下载 `oh-my-vibe-slim-1.11.0-linux-offline.tar.gz`（或扩展版 `oh-my-vibe-slim-1.11.0-linux-with-packs-offline.tar.gz`）及对应 `.sha256`，解压后运行 `./install.sh install --project "$PROJECT"`。
 
 ```sh
 PROJECT="$HOME/Projects/my-app"
@@ -135,15 +155,15 @@ PROJECT="$HOME/Projects/my-app"
 
 如果旧版本启用过 OMV 适配包，使用核心版执行 `install --with none` 可移除 OMV 管理的适配副本，保留模型、上下文配置和自行安装的外部技能。省略此参数时核心版会在改动前停止。如需保留适配包，请用下方的扩展版升级。
 
-请下载 `oh-my-vibe-slim-1.10.0-offline.zip` 及配套的 `.sha256` 文件，传到目标机。GitHub 自动生成的源码压缩包不含安装器。macOS 可在解压前运行以下命令。Linux 可使用 `sha256sum -c`（或改用 `oh-my-vibe-slim-1.10.0-linux-offline.tar.gz` 配合 `tar -xzf`），Windows 可用 `Get-FileHash` 对照校验值。也可通过包管理器直接运行内嵌静态二进制的安装器（安装阶段不联网下载）：
+请下载 `oh-my-vibe-slim-1.11.0-offline.zip` 及配套的 `.sha256` 文件，传到目标机。GitHub 自动生成的源码压缩包不含安装器。macOS 可在解压前运行以下命令。Linux 可使用 `sha256sum -c`（或改用 `oh-my-vibe-slim-1.11.0-linux-offline.tar.gz` 配合 `tar -xzf`），Windows 可用 `Get-FileHash` 对照校验值。也可通过包管理器直接运行内嵌静态二进制的安装器（安装阶段不联网下载）：
 - **PyPI / Python**：`uvx oh-my-vibe-slim install --project "$PROJECT"` 或 `pip install oh-my-vibe-slim && omv install --project "$PROJECT"`
 - **npm / Node**：`npx oh-my-vibe-slim install --project "$PROJECT"`（npmjs.org）或 `npx @zwh42/oh-my-vibe-slim install --project "$PROJECT"`（GitHub Packages）
 - **Go**：`go install github.com/zwh42/oh-my-vibe-slim@latest`
 
 ```sh
-shasum -a 256 -c oh-my-vibe-slim-1.10.0-offline.zip.sha256
-unzip oh-my-vibe-slim-1.10.0-offline.zip
-cd oh-my-vibe-slim-1.10.0-offline
+shasum -a 256 -c oh-my-vibe-slim-1.11.0-offline.zip.sha256
+unzip oh-my-vibe-slim-1.11.0-offline.zip
+cd oh-my-vibe-slim-1.11.0-offline
 ```
 
 | 系统 | Apple 芯片或 ARM64 | Intel 或 AMD x64 |
@@ -183,7 +203,7 @@ Windows PowerShell 示例为 `./bin/omv-windows-amd64.exe install --project C:\w
 
 外部技能由用户自行安装。部分入口还会引用其他技能、文件或专用工具，例如 `grill-me` 需要 `grilling`。缺少必需条件时应说明并暂停相应步骤。核心版和下方的精选扩展包都不包含完整的第三方工具链。
 
-**仅当需要下表中的九个额外命令时**，下载扩展版 `oh-my-vibe-slim-1.10.0-with-packs-offline.zip`（Linux 可选 `oh-my-vibe-slim-1.10.0-linux-with-packs-offline.tar.gz`）及校验文件。将 `OMV` 指向扩展版压缩包中的安装器。运行 `"$OMV" version` 可查看版本类型。安装目标与上次相同。
+**仅当需要下表中的九个额外命令时**，下载扩展版 `oh-my-vibe-slim-1.11.0-with-packs-offline.zip`（Linux 可选 `oh-my-vibe-slim-1.11.0-linux-with-packs-offline.tar.gz`）及校验文件。将 `OMV` 指向扩展版压缩包中的安装器。运行 `"$OMV" version` 可查看版本类型。安装目标与上次相同。
 
 ```sh
 "$OMV" install --project "$PROJECT" --with all

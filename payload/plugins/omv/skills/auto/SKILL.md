@@ -1,20 +1,18 @@
 ---
 name: auto
-description: Choose the smallest workflow for the requested outcome. Respect selected skills and read-only limits.
+description: Choose a playbook for investigation, planning, review, changes or resuming work.
 disable-model-invocation: true
 ---
 
-Route silently in the user's language. On resume the latest request wins. Ignore old activations and cancelled steps. A read-only request or explicit plan/review forbids edits even with other skills. Require clear permission for changes.
+Route silently in the user's language. On resume the latest request wins. Ignore old activations and cancelled steps. A read-only request or explicit plan/review forbids edits. Never commit or publish without authorization.
 
 OMV budget (128K tier). Concurrent readers at most 1. Target 1024 tokens per brief, 512 per result. Work sequentially by default. Read line ranges; keep logs short.
 
-Choose one path (load a missing skill once with the skill tool; never reload auto):
-- Question or investigation: inspect facts with grep and line-range read_file; answer directly without edits.
-- Plan only: `omv:plan` — give numbered acceptance checks and stop.
-- Review only: `omv:review` — report evidenced findings and stop without fixing.
-- Authorized change: `omv:deepwork` — keep one writer; confirm any prior writer stopped before takeover.
+Choose a playbook by outcome. Use the matching plugin skill once if available. Respect explicit choices and host limits. Ask only if blocked.
+- Question: inspect relevant facts, cite paths and stop.
+- Plan (omv:plan): give ordered steps and acceptance IDs. Stop.
+- Review (omv:review): inspect diff and callers. Rank proven issues by impact with location and reproduction. Stop.
+- Authorized change (omv:deepwork): one writer. Bug: reproduce, isolate cause, fix and rerun. Performance: measure before/after on identical input. Feature: test a small slice. Refactor: preserve behavior. Split broad work by acceptance ID. Verify each changed path.
+- Pause or compact: update one short handoff with goal, constraints, cancellations, paths, decisions, evidence by ID, unknown effects and next check. Resume only gaps after checking scope, writer and worktree. Check unknown side effects before retrying.
 
-Guardrails (for standalone or plugin-only runs):
-- Keep one coordinator and one method per step; only the parent runs checks or uses MCP/plugin tools. Never commit or publish without authorization.
-- Per ID report: `ID | Action & exit/stop | Expected vs Observed (source) | Verdict` (verified, failed, inspected, unverified, stale). Never count nonzero exits, zero cases, truncated output or stale checks as verified.
-- After two equivalent failures per ID without progress, even across tools, stop and change hypothesis or report the blocker. Check unknown side effects before retrying; recheck changed inputs.
+Prefer small excerpts. Skip unchanged reads, retain failures, exits and sources. Stale or truncated results, zero cases and failures cannot verify an ID. After two equivalent failures change hypothesis or report the blocker.

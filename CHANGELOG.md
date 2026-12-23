@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.11.0 · 2026-12-23
+
+- Check host capabilities with isolated or reported evidence. Add Skill-only delivery with local playbooks, conflict checks and reversible lifecycle operations. Upgrades preserve delivery unless explicitly switched.
+- Route tasks by outcome from a shared auto workflow. Keep planning and review read-only. Share window limits, pressure and checkpoint guidance with standalone skills.
+- Add per-response input pressure notices for OMV primary agents and a stateless context projection API for cooperating hosts. The host owns history and compaction.
+- Run PyPI publishing as a separate job so retries leave GitHub and npm releases intact.
+
 ## 1.10.0 · 2026-12-23
 
 - Support custom harnesses via `setup --harness`, a retained TOML/JSON or manual source, optional session-bound `omv_context` usage and an opt-in loopback CLI probe. Keep read-only constraints and byte limits early in the compacted review skill.

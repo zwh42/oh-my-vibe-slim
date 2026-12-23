@@ -738,6 +738,25 @@ args = {json.dumps(args)}
         "missing max_context_length in Vibe config uses 128K fallback and prompts to ask the user",
     )
     manage("uninstall")
+    config.write_text("enable_subagents = false\n" + original)
+    manage("install", "--delivery", "skill-only", "--context", "200k", "--context-bytes", "16KiB")
+    manage("doctor")
+    def standalone_check():
+        messages = invoke("/omv OMV_WINDOW_FIXTURE plan only", "--agent", "default")[0]
+        body = user_context(messages)
+        check('<skill_content name="omv"' in body and "playbooks/plan.md" in body
+              and "Unknown usage" in body and "200000 tokens" in body
+              and "16384 UTF-8 bytes" in body and "omv:" not in body
+              and "OMV turn budget (" not in body and not (project / ".vibe/plugins/omv").exists(),
+              "standalone skill reaches the model with shared playbooks and no plugin or hooks")
+    standalone_check()
+    manage("disable")
+    check("Route silently" not in user_context(invoke("OMV_WINDOW_FIXTURE", "--agent", "default")[0]),
+          "disabled standalone skill is absent")
+    manage("enable")
+    manage("upgrade")
+    standalone_check()
+    manage("uninstall")
     config.write_text(original)
     manage("install")
     compatibility.exercise(home, project, manage, invoke, check, WITH_PACKS)

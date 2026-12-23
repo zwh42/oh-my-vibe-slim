@@ -25,9 +25,27 @@ Ask only if missing. **“Should I install for one project or your user account?
 
 Resolve the project to an absolute path. Never pass the inner `.vibe` directory, guess the extraction folder, or give both target options. If the path is missing or ambiguous, ask for the correct root before writing. Pass values as separate arguments. Never evaluate user input as shell code. Preserve paths with spaces. Use the same target and environment throughout.
 
+### Detect capabilities before recommending delivery
+
+Identify the actual executable, account, working directory and policy. Report plugin loading, standalone discovery, skill invocation, hooks, current context usage and delegation separately with local evidence and supported, unsupported or unverified status. A version, a directory, one failed test or missing Python cannot decide support. Never substitute another executable.
+
+- With authorization for a trusted Vibe-compatible CLI, Python 3.9+ and loopback, run `"$OMV" detect --harness "$EXE" --json`. Interactive setup accepts `--detect "$EXE"`. The isolation limits below apply. The probe checks a skill in a clean temporary home first, then the plugin independently. It disables delegation. Verify the deployment separately.
+- For other hosts use actual local listings, invocations and explicit host policies. Pass only short verified observations on stdin to `"$OMV" detect --observations --json`. This summarizes supplied evidence without executing a host. Keys are `plugin`, `skill_discovery`, `skill_invocation`, `hooks`, `live_usage` and `delegation`. Missing entries remain unverified. Omit logs, credentials and config contents.
+
+```json
+{"skill_discovery":{"status":"supported","evidence":"Local listing includes the test skill"},"skill_invocation":{"status":"supported","evidence":"Current session expanded the test skill"}}
+```
+
+Prefer **Plugin** for confirmed plugin loading. Recommend **Skill-only** if plugins are unavailable or unverified and standalone discovery and invocation both work. If neither is confirmed, explain the gap and ask only for the smallest missing check. Honor an explicit choice and explain unverified items. Check the supplied installer's `--help` for available options.
+
+- Include `--delivery plugin` or `--delivery skill-only` on both fresh preview and apply. Fresh examples below without a delivery flag keep the legacy Plugin default. `--plugin-only` still requires plugins and omits the two primary agents. Auto workflow routing is independent of `--mode auto|static` budgeting.
+- For Skill-only confirm the actual invocation and the root containing `skills/omv/SKILL.md`. Use the parent of `skills/` as `VIBE_HOME` for user scope. Project scope uses the project's `.vibe`. Stop on a layout mismatch. For a custom host use `--harness-config manual --context 200k` with the real window or supply a config path. Skip plugin questions, role overrides, packs, `--plugin-only` and delegation. One session model suffices. Auto budgeting uses host-visible occupancy if available, otherwise mark usage unknown, use narrow excerpts and checkpoint between phases. Keep static budgeting optional.
+- Retain the receipt's delivery and source on upgrade. Supply `upgrade --delivery` only for an explicit switch. Report `previous_delivery`, `delivery`, `entry_points`, `installs_hooks` and `tradeoff`. Switching to Skill-only retires managed plugin and agent files and keeps plugin settings dormant until switching back. Stop on a conflicting standalone skill or changed files. Respect preview-only requests.
+- For Skill-only skip plugin-specific checks below. Report doctor, fresh-session discovery, actual invocation, window and usage sources and model behavior separately. Use the host's supported invocation, which may differ from a slash command. Check read-only routing and cancellation on resume. Files and an isolated probe alone cannot confirm the deployed session.
+
 ### Interview and checks for a custom harness
 
-1. Ask **“Which account and executable launch the harness? Which root does it scan for plugins/, skills/ and agents/? What is the absolute path of its effective TOML or JSON config? Send only the path, never file contents or keys.”** Source code is unnecessary. Confirm user scope or a project using `.vibe`. For user scope, set `ROOT` to the directory containing `plugins/` and `CFG` to the config file. They can be separate. Stop and explain a layout mismatch before writing to an unrelated official Vibe directory.
+1. For Plugin only, ask for missing information. **“Which account and executable launch the harness? Which root does it scan for plugins/, skills/ and agents/? What is the absolute path of its effective TOML or JSON config? Send only the path, never file contents or keys.”** Source code is unnecessary. Confirm user scope or a project using `.vibe`. For user scope, set `ROOT` to the directory containing `plugins/` and `CFG` to the config file. They can be separate. Stop and explain a layout mismatch before writing to an unrelated official Vibe directory.
 2. Run the first line to preview. For a managed target substitute `upgrade` and omit `--harness-config` to retain the source. Use the same `VIBE_HOME` and `--user` throughout. For a project use `--project "$PROJECT"`. The interactive equivalent is `VIBE_HOME="$ROOT" "$OMV" setup --harness --user`. Enter the path or `manual`.
 
 ```sh
@@ -83,7 +101,7 @@ For user scope replace the project pair with `--user` in every command. On Power
 - For each distinct model with `unknown: true`, ask once. **“What context window does this model actually support in tokens? For example 256k, 262144 or 1m. If unsure, I can leave it automatic with a 128K fallback.”** Skip inherited roles. A fallback is an estimate. If the user accepts automatic sizing, omit `--context`. On upgrade, omit flags to retain prior choices.
 - Use `--context 256k` for the primary role or repeat `--context oracle=128k` and `--context fixer=64k` as needed. These are working limits. A smaller detected window wins. Decimal K/M or exact integers from 16,000 to 100,000,000 are accepted. Use `--context auto` only to clear all saved token limits, or `--context oracle=auto` to clear one.
 - For a known 200,000-token window use `--context 200k`. All roles can share one model. Add `--context-bytes 200KiB` only if the user also wants a text limit. In setup enter `200k bytes=200KiB` on one line. This asks for at most 204,800 UTF-8 bytes per excerpt, brief or result. Bytes have no fixed conversion to tokens. The byte limit leaves the provider window and Vibe compaction threshold unchanged. A preview with `context_bytes` equal to zero has no byte limit. Upgrades retain it. Clear it separately with `--context-bytes auto` or `bytes=auto` in setup.
-- Leave `--mode auto` for per-turn adjustment. Use `--mode static` when the target cannot run hooks. A fresh `--plugin-only` install omits both OMV primary agents. Never switch scope or remove a prior installation silently.
+- Leave `--mode auto` for per-turn adjustment. For Plugin without hooks consider `--mode static`. A fresh `--plugin-only` install omits both OMV primary agents. Never switch scope or remove a prior installation silently.
 - The core needs no other skills. If previous OMV packs are detected, use the with-packs edition to retain them. Only use `--with none` if the user requests removal of those managed copies. Leave independently installed skills untouched.
 
 ## 4. Apply a fresh installation
@@ -99,6 +117,8 @@ Example for a project using the session model and automatic budgets.
 ```
 
 ## 5. Verify and report for both installs and upgrades
+
+For Skill-only follow section 2. The following checks apply to Plugin.
 
 1. **Local files.** Check the exit status of `doctor`, version, target manifest, `OK: … managed files verified` and installed commands. A disabled copy, version mismatch or damaged file cannot pass active installation checks. Check hook execution permissions in auto mode. Share the outcome before testing a session.
 2. **Discovery conditions.** Doctor tries `vibe --version` and inspects configuration fragments, user settings, relevant trusted project settings and environment switches. Surface warnings even on exit 0. Check missing or old CLI, `disabled_plugins`, skill filters, shadowing and trust. User plugins require no project trust. For project plugins start in the trusted target directory. Leave trust, switches and admin policy untouched.

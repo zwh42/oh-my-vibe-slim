@@ -222,6 +222,10 @@ func compactRecommendation(c vibeSettings, roles map[string]roleBudget, mode str
 }
 
 func configure(files map[string][]byte, base string, user, only bool, models aliases, manual windows, byteLimit int, mode, harness string, out io.Writer, preview *installPlan) error {
+	standalone := files[plugin+"/plugin.json"] == nil
+	if standalone {
+		models = nil
+	}
 	c, err := loadSettings(base, user, harness)
 	if harness != "" {
 		fmt.Fprintf(out, "Harness context source: %s. Host discovery and live usage unverified.\n", harness)
@@ -234,22 +238,30 @@ func configure(files map[string][]byte, base string, user, only bool, models ali
 		c = vibeSettings{harness: harness != ""}
 	}
 	roles := resolve(c, models, manual)
+	if standalone {
+		roles["fixer"], roles["oracle"] = roles["omv"], roles["omv"]
+	}
 	if byteLimit > 0 {
 		fmt.Fprintf(out, "Additional UTF-8 limit per excerpt, brief or result: %d bytes.\n", byteLimit)
 	}
-	native := thresholds(c, roles, models, user, only || mode == "auto" || harness != "")
-	if mode == "auto" {
+	native := thresholds(c, roles, models, user, standalone || only || mode == "auto" || harness != "")
+	if standalone && mode == "auto" {
+		fmt.Fprintln(out, "Mode auto. Use current host-visible usage when available. Otherwise usage is unknown.")
+	} else if mode == "auto" {
 		fmt.Fprintln(out, "Mode auto. Base budgets below. Live adjustment requires host session data and pre_agent.")
 	} else {
 		fmt.Fprintln(out, "Mode static. Budgets are fixed at installation.")
 	}
-	if tip := compactRecommendation(c, roles, mode); tip > 0 {
+	if tip := compactRecommendation(c, roles, mode); tip > 0 && !standalone {
 		if preview != nil {
 			preview.CompactTip = tip
 		}
 		fmt.Fprintf(out, "Tip: local model has no auto_compact_threshold; consider setting auto_compact_threshold = %d in Vibe config.toml for smaller models.\n", tip)
 	}
 	for _, r := range []string{"omv", "fixer", "oracle"} {
+		if standalone && r != "omv" {
+			continue
+		}
 		b := roles[r]
 		if preview != nil {
 			readers := 0
@@ -262,7 +274,7 @@ func configure(files map[string][]byte, base string, user, only bool, models ali
 			}
 		}
 		compact := "Vibe"
-		if harness != "" {
+		if standalone || harness != "" {
 			compact = "host"
 		}
 		if n := native[b.alias]; n != 0 {
@@ -273,6 +285,19 @@ func configure(files map[string][]byte, base string, user, only bool, models ali
 			fmt.Fprintf(out, ", readers %d", b.readers)
 		}
 		fmt.Fprintln(out)
+	}
+	// A primary-agent session can start without a slash command. Reuse the
+	// auto selector rather than maintaining another list of task strategies.
+	if mode == "auto" && files[primary] != nil {
+		auto := string(files[plugin+"/skills/auto/SKILL.md"])
+		_, selector, ok := strings.Cut(auto, "Choose a playbook by outcome.")
+		block, _, end := strings.Cut(selector, "\n\n")
+		agent, rest, found := strings.Cut(string(files[primary]), "Routing (load a missing skill once):")
+		_, tail, routed := strings.Cut(rest, "\n- One coordinator")
+		if !ok || !end || !found || !routed {
+			return errors.New("missing auto playbook selector")
+		}
+		files[primary] = []byte(agent + "Choose a playbook by outcome." + block + "\n- One coordinator" + tail)
 	}
 	fallback := resolve(vibeSettings{}, nil, nil)
 	// Hook context can be omitted during compaction. Keep a smaller manual
@@ -306,17 +331,26 @@ func configure(files map[string][]byte, base string, user, only bool, models ali
 			return fmt.Errorf("missing budget in %s", path)
 		}
 		line := budgetLine(role, roles)
-		if mode == "auto" {
+		if standalone {
+			line = budgetLine("omv", roles)
+			line += fmt.Sprintf(" Working window %d tokens (%s).", roles["omv"].window, roles["omv"].source)
+		} else if mode == "auto" {
 			line = "Use only this turn's OMV budget. If absent, use this fallback. " + budgetLine(role, safe)
 			if path == plugin+"/skills/swarm/SKILL.md" {
 				line = "Also require a separate confirmation from the OMV context hook on this turn. Without it, do not start Swarm.\n\n" + line
 			}
+		}
+		if mode == "auto" && (role == "omv" || role == "inspect") {
+			line += " " + pressureRules
 		}
 		// Compaction may retain only the beginning and end of a skill.
 		if byteLimit > 0 {
 			line = fmt.Sprintf("Limit each excerpt, brief and result to %d UTF-8 bytes. ", byteLimit) + line
 		}
 		files[path] = bytes.Replace(data, before, []byte(line), 1)
+	}
+	if standalone {
+		return nil
 	}
 	if mode == "auto" {
 		p := policy{HarnessConfig: harness, Shortcut: files[shortcutFile] != nil, TextBytes: byteLimit, Models: models, Contexts: manual}

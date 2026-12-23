@@ -160,6 +160,27 @@ def run(archive):
                "standalone harness setup and retained limits without Python or host CLI")
         omv("uninstall", "--user")
         verify(config.exists(), "preserve external harness config")
+        evidence = {k: {"status": v, "evidence": "offline fixture"} for k, v in
+                    [("skill_discovery", "supported"), ("skill_invocation", "supported"),
+                     ("plugin", "unsupported")]}
+        detection = json.loads(omv("detect", "--observations", "--json", answers=json.dumps(evidence)).stdout)
+        verify(detection["recommendation"] == "skill-only"
+               and detection["capabilities"]["live_usage"]["status"] == "unverified",
+               "host without plugins or occupancy recommends standalone skill")
+        omv("install", "--user", "--delivery", "skill-only", "--harness-config", "manual",
+            "--context", "200k", "--context-bytes", "16KiB")
+        host = base / "user"
+        body = (host / "skills/omv/SKILL.md").read_text()
+        verify("Unknown usage" in body and "200000 tokens" in body and "16384 UTF-8 bytes" in body
+               and "omv:" not in body and not (host / "plugins").exists() and not (host / "agents").exists()
+               and (host / "skills/omv/playbooks/review.md").is_file(),
+               "standalone auto includes pressure rules and local playbooks without hooks")
+        omv("doctor", "--user")
+        omv("disable", "--user")
+        omv("enable", "--user")
+        plan = json.loads(omv("upgrade", "--user", "--dry-run", "--json").stdout)
+        verify(plan["delivery"] == "skill-only" and not plan["would_change"], "retain standalone delivery")
+        omv("uninstall", "--user")
         omv("install", "--user", "--plugin-only")
         omv("disable", "--user")
         omv("uninstall", "--user")
@@ -177,7 +198,8 @@ def run(archive):
         hook = hooks["hooks"][0]
         guard = hooks["hooks"][1]
         verify(
-            len(hooks["hooks"]) == 2
+            len(hooks["hooks"]) == 3
+            and hooks["hooks"][2]["type"] == "post_llm" and not hooks["hooks"][2]["strict"]
             and hook["type"] == "pre_agent" and hook["timeout"] == 10 and not hook["strict"]
             and guard["type"] == "post_tool" and guard["timeout"] == 5 and not guard["strict"],
             "context and stateless tool-guard hooks fail open",
@@ -276,6 +298,21 @@ def run(archive):
             "independent token and byte budgets survive disable and enable",
         )
         # Verify stateless post_tool guardrail, standalone head-tail clip, and diff-summary offline.
+        event = {"hook_event_name": "post_llm", "agent_name": "omv", "cwd": str(project),
+                 "response_text": "private text", "usage": {"input_tokens": 151000}}
+        notice = json.loads(
+            subprocess.check_output([*prefix, str(runtime), "usage-hook"], cwd=plugin, env=env,
+                                    text=True, input=json.dumps(event), timeout=15))
+        verify(set(notice) == {"system_message"} and "151k/200k" in notice["system_message"]
+               and "private" not in str(notice), "high input notice cannot replace a model reply")
+        request = {"version": 1, "window_tokens": 512000, "reserved_tokens": 16000,
+                   "current": {"session_id": "s", "worktree": "w", "latest": "review only"},
+                   "groups": [{"id": name, "read_key": "same-range", "tokens": 250}
+                              for name in ("old", "latest")]}
+        projection = json.loads(omv("context", *target, answers=json.dumps(request)).stdout)
+        verify(projection["phase"] == "unknown" and projection["window_tokens"] == 200000
+               and projection["keep"] == ["latest"] and projection["omit"] == ["old"],
+               "host projection respects caps and separates missing usage from zero")
         tool_fail = subprocess.run(
             [*prefix, str(runtime), "tool-hook"],
             cwd=plugin,

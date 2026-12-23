@@ -156,6 +156,10 @@ func reportDiscovery(out io.Writer, base string, user bool, prev *installation) 
 		scope = "user"
 	}
 	fmt.Fprintf(out, "Scope: %s | Vibe home: %s\n", scope, home)
+	if prev != nil && prev.Delivery == skillOnly {
+		fmt.Fprintf(out, "Standalone skill: %s. Discovery and invocation unverified.\n", filepath.Join(base, location(shortcut, prev.Disabled), "SKILL.md"))
+		return
+	}
 	fmt.Fprintf(out, "Plugin manifest: %s\n", filepath.Join(base, location(plugin, prev != nil && prev.Disabled), "plugin.json"))
 	if prev == nil {
 		fmt.Fprintln(out, "No receipt here. Compare the installer and launch accounts, HOME, VIBE_HOME and target scope.")

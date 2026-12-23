@@ -28,6 +28,8 @@ var goLicense string
 var tomlLicense string
 
 const (
+	pluginDelivery = "plugin"
+	skillOnly      = "skill-only"
 	minVibeVersion = "3.2.7"
 	plugin         = "plugins/omv"
 	primary        = "agents/omv.toml"
@@ -51,9 +53,11 @@ func version() string {
 }
 
 const help = `Usage: omv install|upgrade|doctor|disable|enable|uninstall [--project DIR | --user] [options]
-       omv setup [--harness] [--lang en|zh-CN] [--project DIR | --user] [--dry-run]
+       omv setup [--detect EXECUTABLE] [--delivery plugin|skill-only] [--harness] [--lang en|zh-CN] [--project DIR | --user] [--dry-run]
        omv guide [en|zh-CN]
+       omv detect (--harness EXECUTABLE | --observations) [--json]
        omv probe --harness EXECUTABLE [--json]   (optional, Python 3.9+, loopback)
+       omv context (--project DIR | --user) < context.json
        omv clip [--project DIR | --user] [--bytes N] [--head-tail] < text
        omv diff-summary [--bytes N] < patch.diff
        omv stamp FILE [FILE ...]
@@ -67,6 +71,7 @@ Upgrade requires an existing managed installation and an explicit --project DIR 
 Preview: omv upgrade --user --dry-run --json. Omitted options keep the installed settings.
 
 Install and upgrade options:
+  --delivery plugin|skill-only  Install a Vibe plugin (legacy default) or a standalone omv skill.
   --harness-config FILE Absolute TOML/JSON path for a custom harness, manual for explicit windows,
                         or vibe to restore standard Vibe settings. Omit to retain on upgrade.
   --with PACKS          ` + packHelp + `
@@ -146,6 +151,8 @@ func runCommand(args []string, out io.Writer, preview *installPlan) (result erro
 		cmd = "install"
 	}
 	switch cmd {
+	case "detect":
+		return detect(args[1:], os.Stdin, out)
 	case "probe":
 		return probe(args[1:], out)
 	case "diff-summary":
@@ -189,7 +196,7 @@ func runCommand(args []string, out io.Writer, preview *installPlan) (result erro
 	case "version", "--version":
 		fmt.Fprintf(out, "omv %s %s (Mistral Vibe CLI >= %s)\n", version(), edition, minVibeVersion)
 		return nil
-	case "install", "uninstall", "doctor", "disable", "enable", "clip":
+	case "install", "uninstall", "doctor", "disable", "enable", "clip", "context":
 	default:
 		return fmt.Errorf("unknown command %q. Run omv --help", cmd)
 	}
@@ -203,6 +210,8 @@ func runCommand(args []string, out io.Writer, preview *installPlan) (result erro
 	byteLimit := -1
 	clipBytes := 0
 	mode := ""
+	delivery := ""
+	onlySet := false
 	harness := ""
 	var selected []string
 	var explicit bool
@@ -218,6 +227,7 @@ func runCommand(args []string, out io.Writer, preview *installPlan) (result erro
 		})
 	}
 	if cmd == "install" {
+		flags.StringVar(&delivery, "delivery", "", "plugin or skill-only")
 		flags.Func("harness-config", "absolute path, manual or vibe", func(v string) error {
 			if v != "manual" && v != "vibe" && (!filepath.IsAbs(v) || strings.IndexFunc(v, unicode.IsControl) >= 0) {
 				return errors.New("use an absolute path, manual or vibe")
@@ -253,7 +263,7 @@ func runCommand(args []string, out io.Writer, preview *installPlan) (result erro
 			return err
 		})
 	}
-	if cmd != "doctor" && cmd != "clip" {
+	if cmd != "doctor" && cmd != "clip" && cmd != "context" {
 		flags.BoolVar(&dry, "dry-run", false, "check only")
 	}
 	if err := flags.Parse(args[1:]); errors.Is(err, flag.ErrHelp) {
@@ -265,6 +275,11 @@ func runCommand(args []string, out io.Writer, preview *installPlan) (result erro
 	if flags.NArg() != 0 || (*project != "" && *user) {
 		return errors.New("choose either --project DIR or --user. Run omv --help")
 	}
+	flags.Visit(func(f *flag.Flag) {
+		if f.Name == "plugin-only" {
+			onlySet = true
+		}
+	})
 	writer := out
 	if upgrading && !*user && *project == "" {
 		return errors.New("upgrade requires --user or --project DIR")
@@ -299,6 +314,12 @@ func runCommand(args []string, out io.Writer, preview *installPlan) (result erro
 	base, err := filepath.Abs(dir)
 	if err != nil {
 		return err
+	}
+	if cmd == "context" {
+		if *project == "" && !*user {
+			return errors.New("context requires an explicit target")
+		}
+		return contextCommand(base, *user, os.Stdin, out)
 	}
 	if cmd == "clip" {
 		limit := clipBytes
@@ -372,7 +393,7 @@ func runCommand(args []string, out io.Writer, preview *installPlan) (result erro
 			return err
 		}
 		cleanup = prev.Created
-		fmt.Fprintln(out, "Removed OMV. Start a new Vibe session.")
+		fmt.Fprintln(out, "Removed OMV. Start a new host session.")
 		return nil
 	}
 	if cmd == "disable" || cmd == "enable" {
@@ -391,7 +412,7 @@ func runCommand(args []string, out io.Writer, preview *installPlan) (result erro
 		if err := toggle(base, prev, os.Rename); err != nil {
 			return err
 		}
-		fmt.Fprintf(out, "OMV %sd. Start a new Vibe session.\n", cmd)
+		fmt.Fprintf(out, "OMV %sd. Start a new host session.\n", cmd)
 		return nil
 	}
 	if prev != nil && prev.Disabled {
@@ -401,6 +422,23 @@ func runCommand(args []string, out io.Writer, preview *installPlan) (result erro
 		}
 		return errors.New("OMV is disabled. Run enable before updating")
 	}
+	if delivery == "" {
+		delivery = pluginDelivery
+		if prev != nil {
+			delivery = prev.Delivery
+		}
+	}
+	if delivery != pluginDelivery && delivery != skillOnly {
+		return errors.New("expected --delivery plugin or skill-only")
+	}
+	standalone := delivery == skillOnly
+	if standalone && (contextChanges["oracle"] > 0 || contextChanges["fixer"] > 0) {
+		return errors.New("skill-only uses the current model. Specify a single context limit")
+	}
+	if standalone && (onlySet || len(changes) > 0 || explicit) {
+		return errors.New("skill-only uses the host model and has no plugin, role overrides or packs")
+	}
+	fmt.Fprintf(out, "Delivery: %s.\n", delivery)
 	if byteLimit < 0 {
 		byteLimit = 0
 		if prev != nil {
@@ -410,10 +448,12 @@ func runCommand(args []string, out io.Writer, preview *installPlan) (result erro
 	manual := windows{}
 	models := aliases{}
 	if prev != nil {
-		if only && !prev.PluginOnly {
+		if only && !prev.PluginOnly && prev.Delivery != skillOnly {
 			return errors.New("uninstall before changing installation mode")
 		}
-		only = prev.PluginOnly
+		if prev.Delivery != skillOnly || !onlySet {
+			only = prev.PluginOnly
+		}
 		if harness == "" {
 			harness = prev.HarnessConfig
 		}
@@ -424,7 +464,7 @@ func runCommand(args []string, out io.Writer, preview *installPlan) (result erro
 			mode = prev.Mode
 		}
 		maps.Copy(manual, prev.Contexts)
-		models = prev.Models
+		models = maps.Clone(prev.Models)
 		if models == nil {
 			models = aliases{}
 		}
@@ -458,8 +498,8 @@ func runCommand(args []string, out io.Writer, preview *installPlan) (result erro
 	}
 	if preview != nil {
 		*preview = installPlan{
-			HarnessConfig: harness, Version: version(), Edition: edition, VibeCLI: minVibeVersion, Directory: base,
-			Scope: "project", Mode: mode, PluginOnly: only, InspectAgent: !only, TextBytes: byteLimit, Models: models, Contexts: manual,
+			Delivery: delivery, Hooks: !standalone && mode == "auto", HarnessConfig: harness, Version: version(), Edition: edition, VibeCLI: minVibeVersion, Directory: base,
+			Scope: "project", Mode: mode, PluginOnly: only && !standalone, InspectAgent: !only && !standalone, TextBytes: byteLimit, Models: models, Contexts: manual,
 			Packs: append([]string{}, selected...), Roles: map[string]windowPreview{},
 		}
 		if *user {
@@ -467,33 +507,57 @@ func runCommand(args []string, out io.Writer, preview *installPlan) (result erro
 		}
 		if prev != nil {
 			preview.Previous = prev.Version
+			preview.PreviousDelivery = prev.Delivery
 		}
 	}
 	hasShortcut := prev != nil && prev.Files[shortcutFile] != ""
 	if !hasShortcut && cmd == "install" {
 		hasShortcut = checkVacant(base, []string{shortcut}, false) == nil
 	}
+	if standalone && !hasShortcut {
+		return errors.New("skill-only requires a vacant skills/omv under a real skills directory. Existing skills are preserved")
+	}
+	tradeoff := ""
+	if prev != nil && prev.Delivery != delivery {
+		tradeoff = "Switch to Plugin. The standalone entry becomes a shortcut. Plugin support is required."
+		if standalone {
+			tradeoff = "Switch to Skill-only. Remove plugin commands, hooks and agents. Keep plugin settings dormant."
+		}
+		fmt.Fprintln(out, tradeoff)
+	}
 	if preview != nil {
-		preview.Shortcut = hasShortcut
+		preview.Tradeoff = tradeoff
+		preview.Shortcut = hasShortcut && !standalone
 	}
 	if hasShortcut {
 		addShortcut(files)
 	} else {
 		fmt.Fprintln(out, "Shortcut /omv skipped. Check skills/omv and its parent. Existing skills are preserved. Use /omv:auto.")
 	}
+	if standalone {
+		files = standaloneFiles(files)
+	}
 	if err := configure(files, base, *user, only, models, manual, byteLimit, mode, harness, out, preview); err != nil {
 		return err
 	}
-	if err := addPacks(files, selected); err != nil {
-		return err
+	if !standalone {
+		if err := addPacks(files, selected); err != nil {
+			return err
+		}
+	}
+	if preview != nil {
+		preview.EntryPoints = entryPoints(files)
 	}
 	next := record(files, only, models)
+	next.Delivery = delivery
 	next.HarnessConfig = harness
 	next.Packs = selected
 	next.Contexts = manual
 	next.Mode = mode
 	next.TextBytes = byteLimit
-	if len(selected) > 0 {
+	if standalone {
+		fmt.Fprintln(out, "Standalone skill only. Plugin settings are inactive.")
+	} else if len(selected) > 0 {
 		fmt.Fprintln(out, "Optional skill packs:", strings.Join(selected, ", "))
 	} else {
 		fmt.Fprintln(out, "Core skills only.")
@@ -508,8 +572,8 @@ func runCommand(args []string, out io.Writer, preview *installPlan) (result erro
 	if err := checkVacant(base, additions, false); err != nil {
 		return err
 	}
-	same := prev != nil && prev.Version == next.Version && prev.HarnessConfig == next.HarnessConfig && prev.TextBytes == next.TextBytes && maps.Equal(prev.Files, next.Files) && maps.Equal(prev.Contexts, next.Contexts)
-	if same && mode == "auto" {
+	same := prev != nil && prev.Mode == mode && prev.Delivery == delivery && slices.Equal(prev.Packs, selected) && maps.Equal(prev.Models, models) && prev.Version == next.Version && prev.HarnessConfig == next.HarnessConfig && prev.TextBytes == next.TextBytes && maps.Equal(prev.Files, next.Files) && maps.Equal(prev.Contexts, next.Contexts)
+	if same && mode == "auto" && !standalone {
 		if err := checkExecutable(filepath.Join(base, runtimePath())); err != nil {
 			if cmd == "doctor" {
 				return err
@@ -522,13 +586,10 @@ func runCommand(args []string, out io.Writer, preview *installPlan) (result erro
 			return fmt.Errorf("installed %s differs from this bundle or the current context settings. Preview upgrade with the original target", prev.Version)
 		}
 		fmt.Fprintf(out, "OK: %d managed files verified.\n", len(files))
-		var commands []string
-		for path := range files {
-			if name, ok := strings.CutPrefix(path, plugin+"/skills/"); ok && strings.HasSuffix(name, "/SKILL.md") {
-				commands = append(commands, "/omv:"+strings.TrimSuffix(name, "/SKILL.md"))
-			}
+		if standalone {
+			return skillStatus(out)
 		}
-		slices.Sort(commands)
+		commands := pluginCommands(files)
 		fmt.Fprintln(out, "Installed commands:", strings.Join(commands, " "))
 		if hasShortcut {
 			fmt.Fprintln(out, "Shortcut: /omv (same workflow as auto)")
@@ -558,6 +619,9 @@ func runCommand(args []string, out io.Writer, preview *installPlan) (result erro
 		if prev != nil {
 			next.Created = prev.Created
 		} else {
+			next.Created = created
+		}
+		if !standalone {
 			if err := ensureDir(filepath.Join(base, "plugins"), &created.Plugins); err != nil {
 				return err
 			}
@@ -568,7 +632,8 @@ func runCommand(args []string, out io.Writer, preview *installPlan) (result erro
 				}
 			}
 			cleanup = created
-			next.Created = created
+			next.Created.Plugins = next.Created.Plugins || created.Plugins
+			next.Created.Agents = next.Created.Agents || created.Agents
 		}
 		if hasShortcut {
 			if err := ensureDir(filepath.Join(base, "skills"), &created.Skills); err != nil {
@@ -582,7 +647,7 @@ func runCommand(args []string, out io.Writer, preview *installPlan) (result erro
 			return err
 		}
 		files[receipt] = append(data, '\n')
-		if err := replace(base, next, files, os.Rename); err != nil {
+		if err := replaceLayout(base, prev, next, files, os.Rename); err != nil {
 			return err
 		}
 		cleanup = createdDirs{}
@@ -591,6 +656,9 @@ func runCommand(args []string, out io.Writer, preview *installPlan) (result erro
 		} else {
 			fmt.Fprintf(out, "Installed %d managed files.\n", len(next.Files))
 		}
+	}
+	if standalone {
+		return skillStatus(out)
 	}
 	if harness != "" {
 		fmt.Fprintln(out, "Start a fresh session with your harness. Check its plugin directory, commands, hooks and live context usage.")
@@ -633,6 +701,10 @@ func warnOtherScope(out io.Writer, base string, user bool) {
 func main() {
 	if len(os.Args) == 2 && os.Args[1] == "context-hook" {
 		hook(os.Stdin, os.Stdout)
+		return
+	}
+	if len(os.Args) == 2 && os.Args[1] == "usage-hook" {
+		usageHook(os.Stdin, os.Stdout)
 		return
 	}
 	if len(os.Args) == 2 && os.Args[1] == "tool-hook" {

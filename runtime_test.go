@@ -31,8 +31,8 @@ func TestAdaptiveInstall(t *testing.T) {
 	if _, err := toml.Decode(h, &manifest); err != nil {
 		t.Fatal(err)
 	}
-	if len(manifest.Hooks) != 2 {
-		t.Fatalf("expected context and tool-guard hooks, got %s", h)
+	if len(manifest.Hooks) != 3 || manifest.Hooks[2].Type != "post_llm" || manifest.Hooks[2].Strict {
+		t.Fatalf("expected context, usage and tool-guard hooks, got %s", h)
 	}
 	hook := manifest.Hooks[0]
 	if hook.Type != "pre_agent" || !strings.Contains(hook.Command, "context-hook") ||

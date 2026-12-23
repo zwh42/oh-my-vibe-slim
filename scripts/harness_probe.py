@@ -11,6 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from uuid import uuid4
 
 CHECKS = {
+    "standalone": "Check the omv skill without a plugin, hooks or subagents.",
     "shortcut": "Check root skill discovery and the /omv command.",
     "plugin": "Check plugins/omv and namespaced /omv:auto expansion.",
     "pre_agent": "Check hooks.toml, executable permissions and additional_context.",
@@ -104,9 +105,6 @@ max_context_length = 200000
                VIBE_TEST_DISABLE_MODEL_PROBE="1", VIBE_TOKEN_STORE="file")
     opts = dict(cwd=project, env=env, stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL, timeout=25, check=True)
-    subprocess.run([installer, "install", "--user", "--harness-config", str(config),
-                    "--context", "256k", "--context-bytes", "200KiB"], **opts)
-
     def turn(command, *args, tokens=12):
         server.tokens = tokens
         server.calls.clear()
@@ -124,6 +122,16 @@ max_context_length = 200000
     def check(name, current, *markers):
         if current:
             status[name] = "pass" if all(m in current for m in markers) else "fail"
+
+    # Use the actual standalone payload, in a clean home before plugin setup.
+    subprocess.run([installer, "install", "--user", "--delivery", "skill-only",
+                    "--harness-config", str(config), "--context", "256k"], **opts)
+    standalone = turn("/omv test")
+    check("standalone", standalone, '<skill_content name="omv"', "Route silently",
+          "playbooks/plan.md", "Unknown usage", "256000 tokens")
+    subprocess.run([installer, "uninstall", "--user"], **opts)
+    subprocess.run([installer, "install", "--user", "--harness-config", str(config),
+                    "--context", "256k", "--context-bytes", "200KiB"], **opts)
 
     sid = str(uuid4())
     first = turn("/omv test", "--session-id", sid, tokens=110000)

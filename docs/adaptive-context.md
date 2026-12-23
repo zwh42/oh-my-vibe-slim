@@ -2,6 +2,45 @@
 
 OMV adjusts the amount of work handed to agents at the start of each turn. The default mode is `auto`. The minimum supported version is Mistral Vibe CLI 3.2.7. Vibe handles conversation compaction and the provider's actual input limit.
 
+## Delivery and budgeting
+
+`--delivery plugin` supports host hooks and named agents. `--delivery skill-only` installs the auto entry and three relative playbooks under `skills/omv/` with a receipt at the host root. The short selector works even if the host only loads SKILL.md. In either delivery the default workflow picks a playbook by outcome, including reproduction for defects and a matched baseline for performance work. A request for a plan or review still stops before changes. Swarm is manual and plugin-specific.
+
+Both deliveries use the same window resolver, manual ceiling, optional UTF-8 limit and pressure rules. With `--mode auto`, Plugin reads the latest index or a supported host observation. Skill-only uses the window rendered on install and any smaller live limit the model can see. Refresh the standalone text with a preview and upgrade after changing config or models. With no current measurement, report unknown usage, keep reads narrow and update a short in-chat checkpoint between phases. Do not estimate occupancy from billing. Explicit zero from a supported observation permits recovery. Static freezes targets. Neither delivery grants permission or forces a model to obey instructions.
+
+## Context projection
+
+A cooperating host may run `omv context --project DIR` or `omv context --user` with a JSON request on stdin. Use the same target and environment as installation. This optional interface works with both deliveries. Native Vibe does not call it automatically. It changes no files, calls no model and never reads conversation logs. No executable is required to use the standalone skill itself.
+
+```json
+{
+  "version": 1,
+  "window_tokens": 200000,
+  "used_tokens": 100000,
+  "reserved_tokens": 50000,
+  "current": {
+    "session_id": "s1",
+    "worktree": "repo-a/tree-1",
+    "latest": "Review only",
+    "constraints": "No writes",
+    "cancelled": ["edit"],
+    "evidence": {"A1": "test_filter returned 1"},
+    "pending": "Check prior writer",
+    "next": "Inspect the failing assertion"
+  },
+  "groups": [
+    {"id": "read1", "read_key": "a.go:1-40", "tokens": 600},
+    {"id": "read2", "read_key": "a.go:1-40", "tokens": 610},
+    {"id": "last", "protected": true, "tokens": 400}
+  ]
+}
+```
+
+- Use trusted host measurements. Supply positive current capacity when known. Omit `used_tokens` for unknown occupancy. The returned `phase` is normal, narrow, handoff, critical, unknown or static. The working window cannot exceed a known smaller limit. `brief_tokens`, `result_tokens`, `max_readers` and `context_bytes` guide subsequent work. A zero byte cap means off.
+- Send the last returned `checkpoint` as `previous` to merge within the same session and worktree. Supply the latest user request every time. A nonempty constraints or pending field replaces that full field. Omission carries it forward. Set it explicitly to “none” when cleared. Key decisions and evidence by ID. An empty update removes a previous value. Cancellation IDs accumulate and remove matching facts. Use a new ID for a new authorization. Recheck old evidence, permissions, active writers and actual local changes before resuming. A checkpoint cannot authorize a write.
+- History selection is optional. Pass oldest-first atomic groups with unique IDs. Never split calls from results. Reserve tokens for the system, tools, checkpoint, new request, output and a safety margin. Mark protected constraints, unresolved errors and side effects. Only set `read_key` on interchangeable successful reads of the same scope and range, and `covered` on work already represented by the checkpoint. In auto, superseded unprotected reads can be omitted. The most recent group, protected groups, latest keyed reads and uncovered work must fit. Remaining room goes to a contiguous recent suffix of covered groups. Static retains all groups. The example under a 200K limit keeps read2 and last, omits read1 and leaves 148990 tokens after reservation.
+- Apply `keep` only to the next model request. Preserve the original host history. Recount before sending. The helper relies on supplied counts and cannot verify semantic coverage. Reject a nonzero exit without modifying history. Unknown capacity, insufficient reserve or oversized protected history can require native compaction. Input is bounded at 1 MiB and 4096 groups. A checkpoint is limited to 16 KiB or the configured smaller byte limit. Keep secrets out of all metadata.
+
 ## Custom harnesses
 
 Use the [host interview](../INSTALL.md) to select `--harness-config /absolute/file` or `--harness-config manual`. When a file is selected, auto mode reads it on each turn. It uses explicit window sizes and leaves compaction to the host. The text fallback also respects smaller windows detected at installation. Refresh it with a preview and upgrade after reducing the configured window. Keep a manual cap if the file may become unavailable. Under static mode re-run the installer for any window change.
@@ -84,7 +123,9 @@ A later turn can move back up after Vibe compacts the conversation. Each turn us
 
 For a confirmed 200,000-token window use `--context 200k`. The 200K tier keeps one reader and tells single-model sessions to edit and verify locally, using `explore` only to isolate bulky searches. The hook shows live `Context used/window (%)` when reported. At 40% used it nudges narrow tool outputs; at 50% (100,000 tokens) brief and result targets drop to 512 and 320 with a handoff reminder; at 75% (150,000) it stops optional work. If a local inference server omits streaming token usage (`totalTokens = 0`) while session files grow large (>=256 KiB, checked via metadata only without reading contents), OMV steps down and prompts for a handoff anyway. For mid-size local models (such as 27B/Flash class), `doctor` and `setup` also suggest configuring an earlier Vibe `auto_compact_threshold` (e.g. `100000`) in `config.toml`. If `enable_subagents = false` is set in Vibe, OMV switches directly to local-only guidance. If a native goal is already active, report evidence and blockers there. OMV starts no additional loop.
 
-Auto mode also installs a stateless, non-strict `post_tool` guardrail (`omv:tool-guard`). It stays silent (`{}`) on normal tool calls and never infers success or writes logs, but flags nonzero shell exits (even when logs contain `PASS`/`OK`), timeouts, truncated tool output, denied calls and failed edits so smaller models do not hallucinate verification.
+Plugin auto mode also installs a stateless, non-strict `post_tool` guardrail (`omv:tool-guard`). It stays silent (`{}`) on normal tool calls within the excerpt cap and never infers success or writes logs, but flags nonzero shell exits (even when logs contain `PASS`/`OK`), timeouts, truncated tool output, denied calls and failed edits so smaller models do not hallucinate verification.
+
+An oversized tool result receives a narrow-read reminder. The guard does not rewrite or hide the original output. A non-strict `post_llm` hook for OMV primary agents compares per-response input tokens with the previous index and may display a high-pressure UI notice. This neither denies a response nor requests a retry. The index can lag and notices can repeat. Hooks persist no separate session history.
 
 ### Optional UTF-8 limit & diff summary
 
@@ -149,6 +190,6 @@ In auto mode, Vibe manages [native compaction](https://docs.mistral.ai/vibe/code
 ## Local files and troubleshooting
 
 - `doctor` verifies the installation and previews the base tiers from local configuration. Runtime overrides and session usage are visible only at turn time. Check `/hooks` in a new session if a workflow seems stuck at its fallback.
-- Auto mode installs `ai.mistral.vibe/hooks.toml`, `omv-context.json` and a platform-specific copy of the OMV executable under `plugins/omv/`. No additional interpreter, network service or background process is needed. The hook runs in Vibe's plugin working directory. On macOS and Linux its command references the installed executable by absolute path because Vibe removes executable permissions from the session copy. Rerun `install` after moving the project. Keep the executable and machine-specific paths out of source control. Use static mode for a text-only deployment.
+- Plugin auto mode installs `ai.mistral.vibe/hooks.toml`, `omv-context.json` and a platform-specific copy of the OMV executable under `plugins/omv/`. No additional interpreter, network service or background process is needed. The hook runs in Vibe's plugin working directory. On macOS and Linux its command references the installed executable by absolute path because Vibe removes executable permissions from the session copy. Rerun `install` after moving the project. Keep the executable and machine-specific paths out of source control. Use static mode for a text-only deployment.
 - The hook receives Vibe's standard event, which includes prompt text. It checks for OMV workflow names, reads the local configuration and the current or parent session's `listing-summary.json`, and returns budget instructions. It never stores prompts, opens transcript journals, sends network requests, changes approvals or rewrites the user's message. If the index format is unrecognized, OMV falls back to local settings.
 - If you copied the portable payload manually, it contains no hook. Back up and remove those manual copies before using the managed installer. The installer refuses to overwrite unknown or modified files.
