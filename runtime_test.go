@@ -31,7 +31,7 @@ func TestAdaptiveInstall(t *testing.T) {
 	if _, err := toml.Decode(h, &manifest); err != nil {
 		t.Fatal(err)
 	}
-	if len(manifest.Hooks) != 3 || manifest.Hooks[2].Type != "post_llm" || manifest.Hooks[2].Strict {
+	if len(manifest.Hooks) != 4 || manifest.Hooks[3].Type != "post_agent" || manifest.Hooks[3].Strict || manifest.Hooks[2].Type != "post_llm" || manifest.Hooks[2].Strict {
 		t.Fatalf("expected context, usage and tool-guard hooks, got %s", h)
 	}
 	hook := manifest.Hooks[0]

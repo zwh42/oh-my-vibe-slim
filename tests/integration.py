@@ -192,6 +192,8 @@ def reply(messages):
         if WITH_PACKS and not results:
             return call("skill", name=compatibility.MANUAL_ONLY)
         return {"content": "END_OF_FIXTURE"}
+    if "OMV_WRITE_NOTE" in str(messages[-1]):
+        return {"content": "END_OF_FIXTURE\nOMV_NOTE: keep literal Q-471, cancel A2"}
     if "OMV_WINDOW_FIXTURE" in str(messages[-1]):
         return {"content": "END_OF_FIXTURE"}
     if not results and "Check sample.txt as explore" in str(messages[-1]):
@@ -399,7 +401,7 @@ args = {json.dumps(args)}
             config.write_text(original)
 
     invoke(SWARM_TASK)
-    parent = [m for _, m in requests if "You coordinate Oh My Vibe Slim" in str(m[0])]
+    parent = [m for _, m in requests if "One coordinator. Work locally." in str(m[0])]
     reviewer = [(model, m) for model, m in requests if "You are the OMV reviewer" in str(m[0])]
     writer = [(model, m) for model, m in requests if "You are the OMV implementer" in str(m[0])]
 
@@ -479,6 +481,21 @@ args = {json.dumps(args)}
             f"({tier} tier)" in ctx and ("handoff in chat" in ctx) == (prompt == "after-high"),
             f"same session {prompt} uses {tier} tier and current handoff guidance",
         )
+    # Distinguish hook recall in this turn from an assistant reply in history.
+    store = tmp / "notes"
+    store.mkdir(mode=0o700)
+    env["OMV_MEMORY_DIR"] = str(store.resolve())
+    session = str(uuid4())
+    invoke("OMV_WINDOW_FIXTURE OMV_WRITE_NOTE", "--session-id", session)
+    seen = invoke("OMV_WINDOW_FIXTURE resume", "--resume", session)
+    other = invoke("OMV_WINDOW_FIXTURE unrelated")
+    del env["OMV_MEMORY_DIR"]
+    check(
+        len(list(store.glob("omv-v1-*.json"))) == 1
+        and '"unverified_note":"keep literal Q-471, cancel A2"' in user_context(seen[0])
+        and "Q-471" not in user_context(other[0]),
+        "post_agent saves an opt-in note and pre_agent recalls only in the same session",
+    )
     manage("doctor")
     info = json.loads(outputs[3])
     check(
@@ -576,7 +593,7 @@ args = {json.dumps(args)}
     )
     solo = invoke("/omv:auto OMV_SELECT_plan")
     check(
-        "Stay read-only" in str(solo[-1]) and "Only the parent uses MCP" in str(solo[-1]),
+        "Stay read-only" in str(solo[-1]) and "Only the parent verifies or uses MCP" in str(solo[-1]),
         "auto and local plan load under host policy with delegation disabled",
     )
     config.write_text(original)

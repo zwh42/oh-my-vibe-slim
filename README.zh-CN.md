@@ -2,9 +2,17 @@
 
 [English](README.md) · [下载离线包](https://github.com/zwh42/oh-my-vibe-slim/releases/latest) · [版本记录](CHANGELOG.md)
 
+## 小模型和长任务
+
+只有独立技能入口时选 Skill-only。多轮工作保留最新一行 `OMV_NOTE`，宿主丢失历史后可贴回。要求审查精确到行时，附上带行号的小段源码。
+
+宿主能调用本地程序时，可直接使用[无插件接入示例](docs/skill_host.py)和[上下文接口](docs/adaptive-context.md#local-checkpoints)，每轮只传选中的工作流、已确认事实和必要证据。把本轮指令单独传给 `omv route` 可检查路由建议。工具权限仍由宿主执行。
+
+持久化默认关闭。指定私有目录 `OMV_MEMORY_DIR` 后可显式调用 `omv memory`。在 Plugin 自动预算模式下，`vibe --agent omv` 也会尝试恢复短交接。敏感任务请勿开启。
+
 ## 先选择交付方式
 
-1.11.0 的安装 Agent 先检查实际宿主，再按[安装指南](INSTALL.zh-CN.md)推荐交付方式。可用 `omv detect --harness /实际程序路径 --json` 对可信的兼容 CLI 做隔离回环测试，也可用 `omv detect --observations --json` 整理本机已核实的证据。探测不改部署目录。
+1.12.0 的安装 Agent 先检查实际宿主，再按[安装指南](INSTALL.zh-CN.md)推荐交付方式。可用 `omv detect --harness /实际程序路径 --json` 对可信的兼容 CLI 做隔离回环测试，也可用 `omv detect --observations --json` 整理本机已核实的证据。探测不改部署目录。
 
 | 已确认的能力 | 建议 | 新装参数 |
 | --- | --- | --- |
@@ -124,7 +132,7 @@ VIBE_HOME="/宿主根目录" ./install.sh setup --harness --user --lang zh-CN
 | `x86_64` | [omv-linux-amd64](https://github.com/zwh42/oh-my-vibe-slim/releases/latest/download/omv-linux-amd64) | [SHA-256](https://github.com/zwh42/oh-my-vibe-slim/releases/latest/download/omv-linux-amd64.sha256) |
 | `aarch64` 或 `arm64` | [omv-linux-arm64](https://github.com/zwh42/oh-my-vibe-slim/releases/latest/download/omv-linux-arm64) | [SHA-256](https://github.com/zwh42/oh-my-vibe-slim/releases/latest/download/omv-linux-arm64.sha256) |
 
-在两个文件所在目录运行以下命令，先把 `PROJECT` 改为已有项目路径。安装后请保留程序，便于检查、升级和卸载。Linux 离线环境如仅有 `tar` 与 `gzip`（无需 `unzip`、静态链接无 glibc 依赖、支持标准 x86-64 与 ARM64），也可直接下载 `oh-my-vibe-slim-1.11.0-linux-offline.tar.gz`（或扩展版 `oh-my-vibe-slim-1.11.0-linux-with-packs-offline.tar.gz`）及对应 `.sha256`，解压后运行 `./install.sh install --project "$PROJECT"`。
+在两个文件所在目录运行以下命令，先把 `PROJECT` 改为已有项目路径。安装后请保留程序，便于检查、升级和卸载。Linux 离线环境如仅有 `tar` 与 `gzip`（无需 `unzip`、静态链接无 glibc 依赖、支持标准 x86-64 与 ARM64），也可直接下载 `oh-my-vibe-slim-1.12.0-linux-offline.tar.gz`（或扩展版 `oh-my-vibe-slim-1.12.0-linux-with-packs-offline.tar.gz`）及对应 `.sha256`，解压后运行 `./install.sh install --project "$PROJECT"`。
 
 ```sh
 PROJECT="$HOME/Projects/my-app"
@@ -155,15 +163,15 @@ PROJECT="$HOME/Projects/my-app"
 
 如果旧版本启用过 OMV 适配包，使用核心版执行 `install --with none` 可移除 OMV 管理的适配副本，保留模型、上下文配置和自行安装的外部技能。省略此参数时核心版会在改动前停止。如需保留适配包，请用下方的扩展版升级。
 
-请下载 `oh-my-vibe-slim-1.11.0-offline.zip` 及配套的 `.sha256` 文件，传到目标机。GitHub 自动生成的源码压缩包不含安装器。macOS 可在解压前运行以下命令。Linux 可使用 `sha256sum -c`（或改用 `oh-my-vibe-slim-1.11.0-linux-offline.tar.gz` 配合 `tar -xzf`），Windows 可用 `Get-FileHash` 对照校验值。也可通过包管理器直接运行内嵌静态二进制的安装器（安装阶段不联网下载）：
+请下载 `oh-my-vibe-slim-1.12.0-offline.zip` 及配套的 `.sha256` 文件，传到目标机。GitHub 自动生成的源码压缩包不含安装器。macOS 可在解压前运行以下命令。Linux 可使用 `sha256sum -c`（或改用 `oh-my-vibe-slim-1.12.0-linux-offline.tar.gz` 配合 `tar -xzf`），Windows 可用 `Get-FileHash` 对照校验值。也可通过包管理器直接运行内嵌静态二进制的安装器（安装阶段不联网下载）：
 - **PyPI / Python**：`uvx oh-my-vibe-slim install --project "$PROJECT"` 或 `pip install oh-my-vibe-slim && omv install --project "$PROJECT"`
 - **npm / Node**：`npx oh-my-vibe-slim install --project "$PROJECT"`（npmjs.org）或 `npx @zwh42/oh-my-vibe-slim install --project "$PROJECT"`（GitHub Packages）
 - **Go**：`go install github.com/zwh42/oh-my-vibe-slim@latest`
 
 ```sh
-shasum -a 256 -c oh-my-vibe-slim-1.11.0-offline.zip.sha256
-unzip oh-my-vibe-slim-1.11.0-offline.zip
-cd oh-my-vibe-slim-1.11.0-offline
+shasum -a 256 -c oh-my-vibe-slim-1.12.0-offline.zip.sha256
+unzip oh-my-vibe-slim-1.12.0-offline.zip
+cd oh-my-vibe-slim-1.12.0-offline
 ```
 
 | 系统 | Apple 芯片或 ARM64 | Intel 或 AMD x64 |
@@ -203,7 +211,7 @@ Windows PowerShell 示例为 `./bin/omv-windows-amd64.exe install --project C:\w
 
 外部技能由用户自行安装。部分入口还会引用其他技能、文件或专用工具，例如 `grill-me` 需要 `grilling`。缺少必需条件时应说明并暂停相应步骤。核心版和下方的精选扩展包都不包含完整的第三方工具链。
 
-**仅当需要下表中的九个额外命令时**，下载扩展版 `oh-my-vibe-slim-1.11.0-with-packs-offline.zip`（Linux 可选 `oh-my-vibe-slim-1.11.0-linux-with-packs-offline.tar.gz`）及校验文件。将 `OMV` 指向扩展版压缩包中的安装器。运行 `"$OMV" version` 可查看版本类型。安装目标与上次相同。
+**仅当需要下表中的九个额外命令时**，下载扩展版 `oh-my-vibe-slim-1.12.0-with-packs-offline.zip`（Linux 可选 `oh-my-vibe-slim-1.12.0-linux-with-packs-offline.tar.gz`）及校验文件。将 `OMV` 指向扩展版压缩包中的安装器。运行 `"$OMV" version` 可查看版本类型。安装目标与上次相同。
 
 ```sh
 "$OMV" install --project "$PROJECT" --with all
@@ -265,7 +273,7 @@ vibe --agent omv
 ```
 
 - 可用 `install --context 256k --context oracle=128k` 限制工作窗口，已知的更小模型上限优先。K 和 M 按十进制计算，也可以传入 `262144` 等精确值。`--context oracle=auto` 只清除一个角色的上限。`doctor` 预览本地基础档，运行时以实际会话为准。
-- 自动模式在插件内安装独立程序和 `pre_agent` 钩子。启动超时上限为 10 秒。升级请用新版安装器对原目标运行 `upgrade`，然后开启新会话。钩子收到 Vibe 提供的事件，按需读取本机配置和本轮或父会话的 `listing-summary.json`。不保存用户输入，不读取会话日志正文，不联网。普通主代理仅在显式使用 OMV 核心工作流时收到预算。无法读取会话信息时退回本地配置，钩子不可用时使用 128K 或手动设置的更小上限作为文本预案。
+- 自动模式在插件内安装独立程序和 `pre_agent` 钩子。启动超时上限为 10 秒。升级请用新版安装器对原目标运行 `upgrade`，然后开启新会话。钩子收到 Vibe 提供的事件，按需读取本机配置和本轮或父会话的 `listing-summary.json`。默认不保存用户输入，不读取会话日志正文，不联网。开启本地记忆后，模型的短交接可能包含输入原文。普通主代理仅在显式使用 OMV 核心工作流时收到预算。无法读取会话信息时退回本地配置，钩子不可用时使用 128K 或手动设置的更小上限作为文本预案。
 - macOS 和 Linux 上的钩子会引用本机程序的绝对路径。请勿把机器相关文件提交到共享仓库。项目移动后重新运行安装器。若只允许文本插件，可用 `install --mode static`，该模式在安装时固定预算，保留 1.2 的按别名压缩策略。手动复制文件时使用 128K 档。
 
 ## 模型与维护

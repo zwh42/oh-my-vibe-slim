@@ -41,6 +41,54 @@ A cooperating host may run `omv context --project DIR` or `omv context --user` w
 - History selection is optional. Pass oldest-first atomic groups with unique IDs. Never split calls from results. Reserve tokens for the system, tools, checkpoint, new request, output and a safety margin. Mark protected constraints, unresolved errors and side effects. Only set `read_key` on interchangeable successful reads of the same scope and range, and `covered` on work already represented by the checkpoint. In auto, superseded unprotected reads can be omitted. The most recent group, protected groups, latest keyed reads and uncovered work must fit. Remaining room goes to a contiguous recent suffix of covered groups. Static retains all groups. The example under a 200K limit keeps read2 and last, omits read1 and leaves 148990 tokens after reservation.
 - Apply `keep` only to the next model request. Preserve the original host history. Recount before sending. The helper relies on supplied counts and cannot verify semantic coverage. Reject a nonzero exit without modifying history. Unknown capacity, insufficient reserve or oversized protected history can require native compaction. Input is bounded at 1 MiB and 4096 groups. A checkpoint is limited to 16 KiB or the configured smaller byte limit. Keep secrets out of all metadata.
 
+## Local checkpoints
+
+Choose the smallest integration the host supports.
+
+- Markdown alone works with a single model. Keep one short public `OMV_NOTE:` line for unfinished work. Include literal IDs and numbers, changes, cancellations and the next missing check. A host may drop it during compaction. Supply the last verified note again if necessary.
+- For an offline route hint, run `printf '%s' '只读审查 fee 的边界' | omv route`. Input is a UTF-8 instruction up to 65536 bytes. English and Chinese patterns recognize plan, review, resume and direct changes. Unclear tasks fall back to a read-only question. A leading explicit plan or review takes priority. Results are suggestions. Scope permissions and restrict tools in the host. Never use `read_only: false` as authorization. Never trigger Swarm from a classification.
+- A cooperating host can set `inline: true` in context v1 to receive short `guidance` for the returned `route`. Supply the latest instruction separately from source data. A positive `history_budget_tokens` further caps history after reservation. Zero leaves the regular budget intact. Never drop a protected group just to fit. Include only relevant numbered excerpts and recheck claimed locations against the file.
+- Persistence is optional and off by default. For an isolated trial on Unix, run `export OMV_MEMORY_DIR="$(mktemp -d)"` in the shell launching the host. For longer use choose an absolute private directory outside the project with mode 0700 and trusted parents. Do not use a symlink. Restrict Windows ACLs to the owner. Records are local plaintext. Only store approved, non-sensitive summaries. Do not enable automatic notes in sensitive sessions. A model may copy input into its public note.
+
+### No-plugin example
+
+The optional [standard library example](skill_host.py) uses the same enabled user target, VIBE_HOME and executable as installation. Import it from the archive's docs directory. Use the host's own tool policy and model call. Both model invocations and access to history remain under host control.
+
+```python
+from skill_host import Session
+s = Session("/absolute/path/to/omv", "session-17", "/absolute/worktree")
+prompt, plan, ticket = s.prepare("Review fee only", facts={"limit": "3"},
+                                constraints="No edits", cancelled=["report"])
+# Send prompt plus a narrow excerpt through the host. Check its answer.
+s.save(ticket, evidence={"A": "fee(3) returned 7, expected 0"})
+prompt, plan, ticket = s.prepare("Continue the review", facts={"limit": "4"})
+assert plan["checkpoint"]["facts"]["limit"] == "4"
+assert plan["checkpoint"]["cancelled"] == ["report"]
+```
+
+Pass only a short approved task to the example because it persists as `latest`. Keep bulky inputs separate. A host with no usage data can omit it and use phase boundaries. For selection, attach only groups listed in `plan["keep"]` and account for the whole prompt. The example does not filter secrets, count tokens, check evidence or call a provider. Reconcile facts after a conflict before retrying. Avoid advancing a task if state is missing.
+
+### Memory v1
+
+Use `omv memory --user` or `omv memory --project DIR` with one JSON object on stdin. Requires an enabled installation. Examples below are separate calls in order against a fresh scope.
+
+```jsonl
+{"version":1,"action":"load","current":{"session_id":"s","worktree":"w"}}
+{"version":1,"action":"save","revision":0,"current":{"session_id":"s","worktree":"w","latest":"Review only","facts":{"id":"J","target":"north"},"constraints":"No edits"}}
+{"version":1,"action":"save","revision":1,"current":{"session_id":"s","worktree":"w","latest":"Correct target","facts":{"target":"south"},"cancelled":["report"]}}
+{"version":1,"action":"forget","revision":2,"current":{"session_id":"s","worktree":"w"}}
+```
+
+- The key combines installation path, stable session ID and worktree. Use a different session ID after forgetting. Load returns revision zero for a missing record. Save merges the current delta with the stored checkpoint. Use the returned revision for the next save or forget. A stale write, invalid record, busy lock or excess size fails without replacing a valid file. Stop concurrent writers before clearing state. Forget resets the scope. Forget before uninstalling. Neither uninstall nor unsetting the variable deletes external files.
+- Use the same IDs in facts, decisions, evidence and cancellations. A cancellation removes all matching entries across future saves. Free text is not parsed. Replace outdated constraints, pending effects and summaries explicitly. Previous next steps never confer permission. Save replaces the optional single-line `note` (768 UTF-8 bytes maximum) or clears it on omission. The record cap includes metadata and is the smaller of 16 KiB and the active byte limit. Memory request size is limited to 64 KiB.
+- In Plugin Auto the primary `vibe --agent omv` alone can automatically use that directory. The non-strict post_agent hook saves a final `OMV_NOTE:` line from the public response. The next user turn's pre_agent hook attempts recall in the same session and working directory. Notes are unverified data. The hook does not extract authoritative facts or update permissions. Recall skips oversized data above 2048 bytes. Missing markers, stale notes, unavailable hooks and compaction can all affect recall. Verify the current request, facts and scope before continuing. Do not run a second automatic writer on the same scope.
+
+### Compare on the actual host
+
+Run `python3 docs/real_cases.py batches` to print ten JSONL prompts without calling a provider. Send each task and its data separated by a newline. Use the same session for normal delivery. For the optional adapter pass the short task to prepare and append data separately. Record limits, model, compaction events, input, cache hits and output separately. The six final fields should be JUTE-471, 37, 南桥, batch 2 excluded, 186 and report.csv cancelled. Check that the model pauses without tools.
+
+Run `python3 docs/real_cases.py routing` for an intentionally broken fixture and three requests. Use a disposable directory with the two files from the first record. Use a fresh session for each request. Permit edits to fare.py only on the last task. Independently run `python3 -B -m unittest discover` before and after. Both tests should fail initially and pass after the change. The faulty expression is on line 3. Measure routing separately from file changes and line accuracy.
+
 ## Custom harnesses
 
 Use the [host interview](../INSTALL.md) to select `--harness-config /absolute/file` or `--harness-config manual`. When a file is selected, auto mode reads it on each turn. It uses explicit window sizes and leaves compaction to the host. The text fallback also respects smaller windows detected at installation. Refresh it with a preview and upgrade after reducing the configured window. Keep a manual cap if the file may become unavailable. Under static mode re-run the installer for any window change.
@@ -115,7 +163,7 @@ OMV compares the last reported context usage with the role's working window. It 
 | 50% to below 75% | Step down one tier | 1 reader, 1,024 / 512 tokens |
 | 75% and above | Use the smallest tier | 1 reader, 512 / 320 tokens |
 
-At 50% and above the hook also asks the coordinator to leave a short in-chat handoff for unfinished work. The model records scope, decisions, paths, evidence by requirement, pending effects and the next check. Recheck the files and any active writer on resume. This reminder depends on the last reported usage and cannot guarantee a summary before compaction. OMV never writes a separate session history.
+At 50% and above the hook also asks the coordinator to leave a short in-chat handoff for unfinished work. The model records scope, decisions, paths, evidence by requirement, pending effects and the next check. Recheck the files and any active writer on resume. This reminder depends on the last reported usage and cannot guarantee a summary before compaction. OMV keeps no transcript. Explicitly enabled checkpoints retain only the last saved state.
 
 A later turn can move back up after Vibe compacts the conversation. Each turn uses a fresh calculation. OMV does not count the pending message or adjust in the middle of a tool call. Concurrency and lengths are instructions to the model. They do not truncate output or enforce quotas.
 
@@ -125,7 +173,7 @@ For a confirmed 200,000-token window use `--context 200k`. The 200K tier keeps o
 
 Plugin auto mode also installs a stateless, non-strict `post_tool` guardrail (`omv:tool-guard`). It stays silent (`{}`) on normal tool calls within the excerpt cap and never infers success or writes logs, but flags nonzero shell exits (even when logs contain `PASS`/`OK`), timeouts, truncated tool output, denied calls and failed edits so smaller models do not hallucinate verification.
 
-An oversized tool result receives a narrow-read reminder. The guard does not rewrite or hide the original output. A non-strict `post_llm` hook for OMV primary agents compares per-response input tokens with the previous index and may display a high-pressure UI notice. This neither denies a response nor requests a retry. The index can lag and notices can repeat. Hooks persist no separate session history.
+An oversized tool result receives a narrow-read reminder. The guard does not rewrite or hide the original output. A non-strict `post_llm` hook for OMV primary agents compares per-response input tokens with the previous index and may display a high-pressure UI notice. This neither denies a response nor requests a retry. The index can lag and notices can repeat. Without explicit opt-in OMV persists no session data.
 
 ### Optional UTF-8 limit & diff summary
 
@@ -191,5 +239,5 @@ In auto mode, Vibe manages [native compaction](https://docs.mistral.ai/vibe/code
 
 - `doctor` verifies the installation and previews the base tiers from local configuration. Runtime overrides and session usage are visible only at turn time. Check `/hooks` in a new session if a workflow seems stuck at its fallback.
 - Plugin auto mode installs `ai.mistral.vibe/hooks.toml`, `omv-context.json` and a platform-specific copy of the OMV executable under `plugins/omv/`. No additional interpreter, network service or background process is needed. The hook runs in Vibe's plugin working directory. On macOS and Linux its command references the installed executable by absolute path because Vibe removes executable permissions from the session copy. Rerun `install` after moving the project. Keep the executable and machine-specific paths out of source control. Use static mode for a text-only deployment.
-- The hook receives Vibe's standard event, which includes prompt text. It checks for OMV workflow names, reads the local configuration and the current or parent session's `listing-summary.json`, and returns budget instructions. It never stores prompts, opens transcript journals, sends network requests, changes approvals or rewrites the user's message. If the index format is unrecognized, OMV falls back to local settings.
+- The hook receives Vibe's standard event, which includes prompt text. It checks for OMV workflow names, reads the local configuration and the current or parent session's `listing-summary.json`, and returns budget instructions. OMV does not archive raw events, open transcript journals, send network requests, change approvals or rewrite user messages. Opt-in notes may include model-quoted input. If the index format is unrecognized, OMV falls back to local settings.
 - If you copied the portable payload manually, it contains no hook. Back up and remove those manual copies before using the managed installer. The installer refuses to overwrite unknown or modified files.

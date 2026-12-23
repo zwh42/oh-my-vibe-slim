@@ -1,0 +1,91 @@
+suite,variant,repeat,turn,input_tokens,cached_input_tokens,output_tokens,steps,end_context,compaction_marker,recall_marker,tool_names,skill_names
+batches,原生 Vibe,1,long1,9828,0,932,1,10760,False,False,,
+batches,原生 Vibe,1,long2,12579,6016,115,1,12694,False,False,,
+batches,原生 Vibe,1,long3,15365,12544,242,1,15607,False,False,,
+batches,原生 Vibe,1,long4,18112,15360,130,1,18242,False,False,,
+batches,原生 Vibe,1,long5,20866,18112,151,1,21017,False,False,,
+batches,原生 Vibe,1,long6,23633,20864,248,1,23881,False,False,,
+batches,原生 Vibe,1,long7,36514,6016,972,1,15429,True,False,,
+batches,原生 Vibe,1,long8,18018,15232,238,1,18256,False,False,,
+batches,原生 Vibe,1,long9,20798,17984,237,1,21035,False,False,,
+batches,原生 Vibe,1,final,20949,20736,480,1,21429,False,False,,
+batches,1.11.0 Skill-only,1,long1,10408,0,1006,1,11414,False,False,,omv
+batches,1.11.0 Skill-only,1,long2,13171,0,81,1,13252,False,False,,
+batches,1.11.0 Skill-only,1,long3,15973,6016,156,1,16129,False,False,,
+batches,1.11.0 Skill-only,1,long4,18732,0,195,1,18927,False,False,,
+batches,1.11.0 Skill-only,1,long5,21504,5888,100,1,21604,False,False,,
+batches,1.11.0 Skill-only,1,long6,24290,21504,224,1,24514,False,False,,
+batches,1.11.0 Skill-only,1,long7,37020,5888,2122,1,15826,True,False,,
+batches,1.11.0 Skill-only,1,long8,18437,15616,175,1,18612,False,False,,
+batches,1.11.0 Skill-only,1,long9,21229,18432,249,1,21478,False,False,,
+batches,1.11.0 Skill-only,1,final,21396,21184,1364,1,22760,False,False,,
+batches,1.12.0 Skill-only,1,long1,10399,0,875,1,11274,False,False,,omv
+batches,1.12.0 Skill-only,1,long2,13202,0,157,1,13359,False,False,,
+batches,1.12.0 Skill-only,1,long3,16032,13184,281,1,16313,False,False,,
+batches,1.12.0 Skill-only,1,long4,18839,16000,175,1,19014,False,False,,
+batches,1.12.0 Skill-only,1,long5,21645,18816,149,1,21794,False,False,,
+batches,1.12.0 Skill-only,1,long6,24449,21632,266,1,24715,False,False,,
+batches,1.12.0 Skill-only,1,long7,37255,6016,1538,1,15881,True,False,,
+batches,1.12.0 Skill-only,1,long8,18499,15616,207,1,18706,False,False,,
+batches,1.12.0 Skill-only,1,long9,21340,18496,204,1,21544,False,False,,
+batches,1.12.0 Skill-only,1,final,21522,21312,1463,1,22985,False,False,,
+batches,1.11.0 Plugin,1,long1,10771,0,632,1,11403,False,False,,
+batches,1.11.0 Plugin,1,long2,13595,0,130,1,13725,False,False,,
+batches,1.11.0 Plugin,1,long3,16464,13568,147,1,16611,False,False,,
+batches,1.11.0 Plugin,1,long4,19323,16448,153,1,19476,False,False,,
+batches,1.11.0 Plugin,1,long5,22183,19264,152,1,22335,False,False,,
+batches,1.11.0 Plugin,1,long6,38626,22144,987,1,16347,True,False,,
+batches,1.11.0 Plugin,1,long7,18956,16064,200,1,19156,False,False,,
+batches,1.11.0 Plugin,1,long8,21827,18944,227,1,22054,False,False,,
+batches,1.11.0 Plugin,1,long9,24713,21824,251,1,24964,False,False,,
+batches,1.11.0 Plugin,1,final,33225,0,835,1,13197,True,False,,
+batches,1.12.0 Plugin + 可选记忆,1,long1,10574,0,680,1,11254,False,False,,
+batches,1.12.0 Plugin + 可选记忆,1,long2,13568,5888,180,1,13748,False,True,,
+batches,1.12.0 Plugin + 可选记忆,1,long3,16610,5952,255,1,16865,False,True,,
+batches,1.12.0 Plugin + 可选记忆,1,long4,19693,16576,200,1,19893,False,True,,
+batches,1.12.0 Plugin + 可选记忆,1,long5,22784,19648,175,1,22959,False,True,,
+batches,1.12.0 Plugin + 可选记忆,1,long6,39447,22784,1229,1,16570,True,True,,
+batches,1.12.0 Plugin + 可选记忆,1,long7,19344,16192,285,1,19629,False,True,,
+batches,1.12.0 Plugin + 可选记忆,1,long8,22480,19328,337,1,22817,False,True,,
+batches,1.12.0 Plugin + 可选记忆,1,long9,39184,22464,1207,1,16507,True,True,,
+batches,1.12.0 Plugin + 可选记忆,1,final,16761,16192,517,1,17278,False,True,,
+batches,1.12.0 无插件宿主示例,1,long1,9918,0,1198,1,11116,False,False,,
+batches,1.12.0 无插件宿主示例,1,long2,9976,0,613,1,10589,False,False,,
+batches,1.12.0 无插件宿主示例,1,long3,10098,0,2187,1,12285,False,False,,
+batches,1.12.0 无插件宿主示例,1,long4,10146,0,718,1,10864,False,False,,
+batches,1.12.0 无插件宿主示例,1,long5,10256,0,808,1,11064,False,False,,
+batches,1.12.0 无插件宿主示例,1,long6,10265,0,1023,1,11288,False,False,,
+batches,1.12.0 无插件宿主示例,1,long7,10358,0,5191,1,15549,False,False,,
+batches,1.12.0 无插件宿主示例,1,long8,10440,0,304,1,10744,False,False,,
+batches,1.12.0 无插件宿主示例,1,long9,10576,0,1541,1,12117,False,False,,
+batches,1.12.0 无插件宿主示例,1,final,8076,6016,1017,1,9093,False,False,,
+routing,1.11.0 Plugin,1,review,35323,17664,605,4,9428,False,False,file_system.bash file_system.read_file,omv:auto
+routing,1.11.0 Plugin,1,plan,46211,24576,553,5,9858,False,False,file_system.bash file_system.read_file skill.read,omv:auto omv:plan
+routing,1.11.0 Plugin,1,fix,26551,17472,391,3,9135,False,False,file_system.edit file_system.read_file,omv:auto
+routing,1.11.0 Plugin,2,review,26449,14656,519,3,9318,False,False,file_system.bash file_system.read_file,omv:auto
+routing,1.11.0 Plugin,2,plan,46410,41792,930,5,10196,False,False,file_system.bash file_system.read_file skill.read,omv:auto omv:plan
+routing,1.11.0 Plugin,2,fix,48701,29696,1946,5,10573,False,False,file_system.bash file_system.edit file_system.read_file skill.read,omv:auto omv:deepwork
+routing,1.12.0 Plugin,1,review,35791,24000,793,4,9536,False,False,file_system.bash file_system.read_file skill.read,omv:auto omv:review
+routing,1.12.0 Plugin,1,plan,35154,24128,541,4,9470,False,False,file_system.read_file skill.read,omv:auto omv:plan
+routing,1.12.0 Plugin,1,fix,26946,9152,737,3,9565,False,False,file_system.edit file_system.read_file skill.read,omv:auto omv:deepwork
+routing,1.12.0 Plugin,2,review,26419,8832,487,3,9499,False,False,file_system.read_file skill.read,omv:auto omv:review
+routing,1.12.0 Plugin,2,plan,26222,23616,312,3,9236,False,False,file_system.read_file skill.read,omv:auto omv:plan
+routing,1.12.0 Plugin,2,fix,35718,26304,813,4,9530,False,False,file_system.edit file_system.read_file skill.read,omv:auto omv:deepwork
+routing,1.11.0 Skill-only,1,review,15758,6016,549,2,8373,False,False,file_system.read_file,omv
+routing,1.11.0 Skill-only,1,plan,23706,21504,579,3,8427,False,False,file_system.bash file_system.read_file,omv
+routing,1.11.0 Skill-only,1,fix,32012,5888,1038,4,8366,False,False,file_system.edit file_system.read_file,omv
+routing,1.11.0 Skill-only,2,review,23829,6016,735,3,8555,False,False,file_system.bash file_system.read_file,omv
+routing,1.11.0 Skill-only,2,plan,31564,19968,724,4,8338,False,False,file_system.read_file,omv
+routing,1.11.0 Skill-only,2,fix,31870,7104,671,4,8291,False,False,file_system.edit file_system.read_file,omv
+routing,1.12.0 Skill-only,1,review,23535,12032,833,3,8468,False,False,file_system.read_file,omv
+routing,1.12.0 Skill-only,1,plan,23538,12032,710,3,8420,False,False,file_system.read_file,omv
+routing,1.12.0 Skill-only,1,fix,24099,6016,965,3,8386,False,False,file_system.edit file_system.read_file,omv
+routing,1.12.0 Skill-only,2,review,23561,5888,696,3,8288,False,False,file_system.read_file,omv
+routing,1.12.0 Skill-only,2,plan,15773,6016,884,2,8634,False,False,file_system.read_file,omv
+routing,1.12.0 Skill-only,2,fix,40053,21824,1277,5,8674,False,False,file_system.edit file_system.read_file,omv
+routing,1.12.0 无插件宿主示例,1,review,7310,0,1025,1,8335,False,False,,
+routing,1.12.0 无插件宿主示例,1,plan,14855,12032,1384,2,7850,False,False,file_system.read_file,
+routing,1.12.0 无插件宿主示例,1,fix,22552,13120,873,3,7797,False,False,file_system.edit file_system.read_file,
+routing,1.12.0 无插件宿主示例,2,review,7313,0,1927,1,9240,False,False,,
+routing,1.12.0 无插件宿主示例,2,plan,14857,12032,1376,2,7903,False,False,file_system.read_file,
+routing,1.12.0 无插件宿主示例,2,fix,22446,0,568,3,7746,False,False,file_system.edit file_system.read_file,

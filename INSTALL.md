@@ -6,6 +6,8 @@ Use this guide when the user asks you to install, update, configure, disable, en
 
 Identify the actual host first. For a custom harness use the dedicated procedure in section 2. Skip the official `vibe --version` check and default path assumptions. Reuse recorded settings for an existing target.
 
+**Long tasks.** No extra dependency or storage is required. For Skill-only, check a plan, review and authorized change separately. If possible force a compaction and recheck one literal ID and a cancelled action. If local commands are supported, offer the optional `docs/skill_host.py` example, `omv route` and `omv context` with `inline: true`. Do not enable persistence during installation. A separately chosen private `OMV_MEMORY_DIR` enables `omv memory` and Plugin Auto's fourth hook (post_agent) for short unverified notes from the primary omv agent. Verify save and recall separately. Use `forget` before disabling or removing if requested. See docs/adaptive-context.md.
+
 ## 1. Locate the offline installer
 
 - Check the OS and architecture. Use `uname -sm` on Unix. In a release ZIP choose `bin/omv-<os>-<arch>` with `linux`, `darwin` or `windows`, and `amd64` for x86_64 or `arm64` for aarch64. Windows binaries end in `.exe`. The standalone Linux file works without the ZIP.

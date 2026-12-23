@@ -57,7 +57,9 @@ const help = `Usage: omv install|upgrade|doctor|disable|enable|uninstall [--proj
        omv guide [en|zh-CN]
        omv detect (--harness EXECUTABLE | --observations) [--json]
        omv probe --harness EXECUTABLE [--json]   (optional, Python 3.9+, loopback)
+       omv route < task.txt
        omv context (--project DIR | --user) < context.json
+       omv memory (--project DIR | --user) < memory.json   (requires OMV_MEMORY_DIR)
        omv clip [--project DIR | --user] [--bytes N] [--head-tail] < text
        omv diff-summary [--bytes N] < patch.diff
        omv stamp FILE [FILE ...]
@@ -151,6 +153,11 @@ func runCommand(args []string, out io.Writer, preview *installPlan) (result erro
 		cmd = "install"
 	}
 	switch cmd {
+	case "route":
+		if len(args) != 1 {
+			return errors.New("usage: omv route < task.txt")
+		}
+		return routeCommand(os.Stdin, out)
 	case "detect":
 		return detect(args[1:], os.Stdin, out)
 	case "probe":
@@ -196,7 +203,7 @@ func runCommand(args []string, out io.Writer, preview *installPlan) (result erro
 	case "version", "--version":
 		fmt.Fprintf(out, "omv %s %s (Mistral Vibe CLI >= %s)\n", version(), edition, minVibeVersion)
 		return nil
-	case "install", "uninstall", "doctor", "disable", "enable", "clip", "context":
+	case "install", "uninstall", "doctor", "disable", "enable", "clip", "context", "memory":
 	default:
 		return fmt.Errorf("unknown command %q. Run omv --help", cmd)
 	}
@@ -263,7 +270,7 @@ func runCommand(args []string, out io.Writer, preview *installPlan) (result erro
 			return err
 		})
 	}
-	if cmd != "doctor" && cmd != "clip" && cmd != "context" {
+	if cmd != "doctor" && cmd != "clip" && cmd != "context" && cmd != "memory" {
 		flags.BoolVar(&dry, "dry-run", false, "check only")
 	}
 	if err := flags.Parse(args[1:]); errors.Is(err, flag.ErrHelp) {
@@ -315,9 +322,12 @@ func runCommand(args []string, out io.Writer, preview *installPlan) (result erro
 	if err != nil {
 		return err
 	}
-	if cmd == "context" {
+	if cmd == "context" || cmd == "memory" {
 		if *project == "" && !*user {
-			return errors.New("context requires an explicit target")
+			return fmt.Errorf("%s requires an explicit target", cmd)
+		}
+		if cmd == "memory" {
+			return memoryCommand(base, os.Stdin, out)
 		}
 		return contextCommand(base, *user, os.Stdin, out)
 	}
@@ -699,6 +709,10 @@ func warnOtherScope(out io.Writer, base string, user bool) {
 }
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "checkpoint-hook" {
+		checkpointHook(os.Stdin, os.Stdout)
+		return
+	}
 	if len(os.Args) == 2 && os.Args[1] == "context-hook" {
 		hook(os.Stdin, os.Stdout)
 		return

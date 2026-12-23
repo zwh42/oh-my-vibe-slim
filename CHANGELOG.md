@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.12.0 · 2026-12-23
+
+- Shorten the shared selector and work instructions. Add a bilingual offline route hint for the latest request. Keep Swarm explicit and planning and review read-only.
+- Carry literal identifiers, corrections and cancellations through ongoing work. Add opt-in local checkpoint storage scoped to installation, session and worktree. Plugin Auto can recall a bounded advisory note for the primary omv agent.
+- Add an optional history token ceiling, keyed facts and single-workflow guidance to context v1. Include a no-plugin host example in both offline editions. Standalone Markdown still works on its own.
+
 ## 1.11.0 · 2026-12-23
 
 - Check host capabilities with isolated or reported evidence. Add Skill-only delivery with local playbooks, conflict checks and reversible lifecycle operations. Upgrades preserve delivery unless explicitly switched.

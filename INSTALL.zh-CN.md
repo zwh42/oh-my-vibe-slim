@@ -6,6 +6,8 @@
 
 先确认用户实际使用官方 Vibe 还是自定义宿主。自定义宿主按第 2 节单独处理，跳过官方 `vibe --version` 和默认路径推断。已知目标的原位升级先沿用安装记录。
 
+**长任务。** 默认无需额外依赖或存储。Skill-only 分开验证计划、审查与授权修改。有条件时触发一次压缩，核对一个原始编号和一个取消项。支持本地命令的宿主可选用 `docs/skill_host.py`、`omv route` 和带 `inline: true` 的 `omv context`。安装时不主动开启持久化。另行选择私有目录 `OMV_MEMORY_DIR` 后才启用 `omv memory` 和 Plugin 自动模式第 4 个钩子 post_agent 的短交接存储，仅用于 omv 主代理，内容未经核实。分别验证保存和恢复。如需清理，先执行 `forget` 再停用或卸载。详见 docs/adaptive-context.md。
+
 ## 1. 找到离线安装器
 
 - 先识别操作系统和 CPU 架构。Unix 可运行 `uname -sm`。从压缩包选择 `bin/omv-<系统>-<架构>`，系统为 `linux`、`darwin` 或 `windows`。x86_64 选 `amd64`，aarch64 选 `arm64`。Windows 加 `.exe`。Linux 也可直接使用独立程序。

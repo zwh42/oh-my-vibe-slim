@@ -126,6 +126,8 @@ with tempfile.TemporaryDirectory(dir=dist) as scratch:
     files["TOML-LICENSE.txt"] = (root / "vendor/github.com/BurntSushi/toml/COPYING").read_bytes()
     for doc in (
         "docs/adaptive-context.md",
+        "docs/skill_host.py",
+        "docs/real_cases.py",
         "docs/evidence.md",
         "docs/brand/oh-my-vibe-slim.webp",
         "docs/brand/swift.webp",

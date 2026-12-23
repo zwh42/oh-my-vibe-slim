@@ -59,6 +59,7 @@ func addRuntime(files map[string][]byte, base string, p policy) error {
 	}
 	quoted, _ := json.Marshal(command)
 	quotedTool, _ := json.Marshal(toolCmd)
+	quotedCheckpoint, _ := json.Marshal(strings.TrimSuffix(command, "context-hook") + "checkpoint-hook")
 	quotedUsage, _ := json.Marshal(strings.TrimSuffix(command, "context-hook") + "usage-hook")
 	// Vibe's deadline includes OS launch checks before the helper reaches
 	// main. Allow a slow first launch and let the turn continue on timeout.
@@ -85,7 +86,15 @@ command = %s
 timeout = 5
 strict = false
 description = "Report high input pressure for OMV primary agents without changing responses."
-`, quoted, quotedTool, quotedUsage))
+
+[[hooks]]
+name = "checkpoint"
+type = "post_agent"
+command = %s
+timeout = 5
+strict = false
+description = "Save only a final OMV_NOTE when a private OMV_MEMORY_DIR is enabled."
+`, quoted, quotedTool, quotedUsage, quotedCheckpoint))
 	return nil
 }
 
@@ -205,7 +214,8 @@ func readSmallJSON(path string, value any) bool {
 		return false
 	}
 	defer f.Close()
-	return json.NewDecoder(io.LimitReader(f, 1<<20)).Decode(value) == nil
+	data, err := io.ReadAll(io.LimitReader(f, 1<<20+1))
+	return err == nil && len(data) <= 1<<20 && json.Unmarshal(data, value) == nil
 }
 
 // Only consult the listing index for this turn and its parent. Never scan
@@ -281,7 +291,7 @@ func formatTokens(n int) string {
 	return fmt.Sprintf("%d", n)
 }
 
-const pressureRules = "Use current occupancy, never billing. Respect the smaller live window and hard caps. Unknown usage: say unknown, use short excerpts and checkpoint at phase boundaries. At 40% on windows up to 256K narrow reads. At 50% update the handoff and lower brief/result targets (1M+ to 4096/1536, 512K to 2048/1024, 256K to 1024/512, smaller to 512/320). At 75% use 512/320 and stop optional work. Apply pressure once. Recompute after compaction."
+const pressureRules = "Smaller live caps win. Unknown usage: short reads and phase checkpoints. Occupancy, not billing: 40% (≤256K) narrow reads, 50% handoff and lower brief/result once (1M+ 4096/1536, 512K 2048/1024, 256K 1024/512, else 512/320), 75% 512/320 and stop optional work. Recompute after compaction."
 
 func adjust(b roleBudget, used int) roleBudget {
 	if used <= 0 || used < b.window-b.window/2 {
@@ -427,7 +437,7 @@ func turnBudget(t turn, p policy) string {
 		}
 	}
 	if role == "omv" {
-		line += t.coordinationHint()
+		line += t.coordinationHint() + t.routeHint()
 	}
 	if role == "omv" && t.explicitSwarm() {
 		line += " OMV verified the leading /omv:swarm command for this turn only. Use it only with its supplied skill."
@@ -452,6 +462,7 @@ func hook(in io.Reader, out io.Writer) {
 	var p policy
 	if json.NewDecoder(io.LimitReader(in, 8<<20)).Decode(&t) == nil && readSmallJSON(policyName, &p) {
 		if line := turnBudget(t, p); line != "" {
+			line += t.restoreHint(p)
 			json.NewEncoder(out).Encode(map[string]any{"hook_specific_output": map[string]string{"additional_context": line}})
 			return
 		}

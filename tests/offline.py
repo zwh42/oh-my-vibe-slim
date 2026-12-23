@@ -52,6 +52,8 @@ def run(archive):
             all((ROOT / path).read_bytes() == content for path, content in guides.items()),
             "both agent guides and AGENTS.md match the repository",
         )
+        verify(z.read(prefix + "docs/skill_host.py") == (ROOT / "docs/skill_host.py").read_bytes(),
+               "offline host example matches source")
         artwork = ("docs/brand/oh-my-vibe-slim.webp", "docs/brand/swift.webp")
         verify(
             all(
@@ -175,6 +177,33 @@ def run(archive):
                and "omv:" not in body and not (host / "plugins").exists() and not (host / "agents").exists()
                and (host / "skills/omv/playbooks/review.md").is_file(),
                "standalone auto includes pressure rules and local playbooks without hooks")
+        store = base / "memory"
+        store.mkdir(mode=0o700)
+        env["OMV_MEMORY_DIR"] = str(store.resolve())
+        scope = {"session_id": "fixture", "worktree": "repo"}
+        request = {"version": 1, "current": dict(scope, latest="fix fee", facts={"key": "ID-41"},
+                                                   evidence={"B": "removed"})}
+
+        def memory(action, **fields):
+            body = dict(request, action=action, **fields)
+            return json.loads(omv("memory", "--user", answers=json.dumps(body)).stdout)
+
+        verify(memory("save", revision=0)["revision"] == 1, "save opt-in checkpoint")
+        previous = memory("load", current=scope)["checkpoint"]
+        current = dict(scope, latest="只读审查", cancelled=["B"])
+        context = dict(request, previous=previous, current=current, inline=True,
+                       history_budget_tokens=20, reserved_tokens=500,
+                       groups=[dict(id="old", covered=True, tokens=5), dict(id="latest", tokens=20)])
+        plan = json.loads(omv("context", "--user", answers=json.dumps(context)).stdout)
+        route = json.loads(omv("route", answers=current["latest"]).stdout)
+        verify(plan["phase"] == "unknown" and plan["keep"] == ["latest"] and
+               plan["checkpoint"]["facts"]["key"] == "ID-41" and
+               "B" not in plan["checkpoint"].get("evidence", {}) and
+               route == plan["route"] == {"playbook": "review", "read_only": True}
+               and "Read only." in plan["guidance"], "recover without plugin or live usage")
+        memory("forget", current=scope, revision=1)
+        verify(not list(store.iterdir()), "forget removes the scoped file")
+        del env["OMV_MEMORY_DIR"]
         omv("doctor", "--user")
         omv("disable", "--user")
         omv("enable", "--user")
@@ -198,7 +227,7 @@ def run(archive):
         hook = hooks["hooks"][0]
         guard = hooks["hooks"][1]
         verify(
-            len(hooks["hooks"]) == 3
+            len(hooks["hooks"]) == 4 and hooks["hooks"][3]["type"] == "post_agent"
             and hooks["hooks"][2]["type"] == "post_llm" and not hooks["hooks"][2]["strict"]
             and hook["type"] == "pre_agent" and hook["timeout"] == 10 and not hook["strict"]
             and guard["type"] == "post_tool" and guard["timeout"] == 5 and not guard["strict"],

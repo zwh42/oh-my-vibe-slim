@@ -7,6 +7,7 @@ import (
 	"io"
 	"maps"
 	"strings"
+	"unicode/utf8"
 )
 
 // The host owns history, tokenization and persistence. Only opaque group IDs
@@ -25,19 +26,22 @@ type checkpoint struct {
 	Latest      string            `json:"latest"`
 	Constraints string            `json:"constraints"`
 	Cancelled   []string          `json:"cancelled"`
+	Facts       map[string]string `json:"facts,omitempty"`
 	Decisions   map[string]string `json:"decisions,omitempty"`
 	Evidence    map[string]string `json:"evidence,omitempty"`
 	Pending     string            `json:"pending"`
 	Next        string            `json:"next"`
 }
 type contextRequest struct {
-	Version  int            `json:"version"`
-	Window   int            `json:"window_tokens"`
-	Used     *int           `json:"used_tokens"`
-	Reserved int            `json:"reserved_tokens"`
-	Groups   []historyGroup `json:"groups"`
-	Previous *checkpoint    `json:"previous,omitempty"`
-	Current  checkpoint     `json:"current"`
+	Version       int            `json:"version"`
+	Window        int            `json:"window_tokens"`
+	Used          *int           `json:"used_tokens"`
+	Inline        bool           `json:"inline,omitempty"`
+	HistoryBudget int            `json:"history_budget_tokens,omitempty"`
+	Reserved      int            `json:"reserved_tokens"`
+	Groups        []historyGroup `json:"groups"`
+	Previous      *checkpoint    `json:"previous,omitempty"`
+	Current       checkpoint     `json:"current"`
 }
 type projection struct {
 	Version    int        `json:"version"`
@@ -47,6 +51,8 @@ type projection struct {
 	Readers    int        `json:"max_readers"`
 	Brief      int        `json:"brief_tokens"`
 	Result     int        `json:"result_tokens"`
+	Guidance   string     `json:"guidance,omitempty"`
+	Route      route      `json:"route"`
 	Phase      string     `json:"phase"`
 	Keep       []string   `json:"keep"`
 	Omit       []string   `json:"omit"`
@@ -58,44 +64,47 @@ func mergeCheckpoint(prev *checkpoint, cur checkpoint) (checkpoint, error) {
 	if strings.TrimSpace(cur.Session) == "" || strings.TrimSpace(cur.Worktree) == "" || strings.TrimSpace(cur.Latest) == "" {
 		return checkpoint{}, errors.New("current session_id, worktree and latest request required")
 	}
-	if prev != nil {
-		if prev.Session != cur.Session || prev.Worktree != cur.Worktree {
-			return checkpoint{}, errors.New("checkpoint scope mismatch")
-		}
-		// Never infer that a missing field lifted a constraint or settled a
-		// pending effect. The host may explicitly replace the full snapshot.
-		if cur.Constraints == "" {
-			cur.Constraints = prev.Constraints
-		}
-		if cur.Pending == "" {
-			cur.Pending = prev.Pending
-		}
-		cur.Cancelled = append(prev.Cancelled, cur.Cancelled...)
-		merge := func(old, update map[string]string) map[string]string {
-			combined := map[string]string{}
-			maps.Copy(combined, old)
-			for id, value := range update {
-				if value == "" {
-					delete(combined, id)
-				} else {
-					combined[id] = value
-				}
-			}
-			return combined
-		}
-		cur.Decisions = merge(prev.Decisions, cur.Decisions)
-		cur.Evidence = merge(prev.Evidence, cur.Evidence)
+	if prev == nil {
+		prev = &checkpoint{Session: cur.Session, Worktree: cur.Worktree}
 	}
+	if prev.Session != cur.Session || prev.Worktree != cur.Worktree {
+		return checkpoint{}, errors.New("checkpoint scope mismatch")
+	}
+	// Never infer that a missing field lifted a constraint or settled a
+	// pending effect. The host may explicitly replace the full snapshot.
+	if cur.Constraints == "" {
+		cur.Constraints = prev.Constraints
+	}
+	if cur.Pending == "" {
+		cur.Pending = prev.Pending
+	}
+	cur.Cancelled = append(append([]string{}, prev.Cancelled...), cur.Cancelled...)
+	merge := func(old, update map[string]string) map[string]string {
+		combined := map[string]string{}
+		maps.Copy(combined, old)
+		for id, value := range update {
+			if value == "" {
+				delete(combined, id)
+			} else {
+				combined[id] = value
+			}
+		}
+		return combined
+	}
+	cur.Facts = merge(prev.Facts, cur.Facts)
+	cur.Decisions = merge(prev.Decisions, cur.Decisions)
+	cur.Evidence = merge(prev.Evidence, cur.Evidence)
 	seen := map[string]bool{}
 	unique := []string{}
 	for _, id := range cur.Cancelled {
-		if id == "" {
+		if strings.TrimSpace(id) == "" {
 			return checkpoint{}, errors.New("empty cancellation ID")
 		}
 		if !seen[id] {
 			unique = append(unique, id)
 			seen[id] = true
 		}
+		delete(cur.Facts, id)
 		delete(cur.Decisions, id)
 		delete(cur.Evidence, id)
 	}
@@ -120,7 +129,7 @@ func pressurePhase(b roleBudget, used *int) string {
 
 func projectContext(q contextRequest, state *installation, c vibeSettings) (projection, error) {
 	var p projection
-	if q.Version != 1 || q.Window < 0 || q.Window > 100000000 || q.Used != nil && (*q.Used < 0 || *q.Used > 100000000) || q.Reserved < 0 || len(q.Groups) > 4096 {
+	if q.Version != 1 || q.Window < 0 || q.Window > 100000000 || q.Used != nil && (*q.Used < 0 || *q.Used > 100000000) || q.HistoryBudget < 0 || q.HistoryBudget > 100000000 || q.Reserved < 0 || len(q.Groups) > 4096 {
 		return p, errors.New("invalid context v1 metadata")
 	}
 	cp, err := mergeCheckpoint(q.Previous, q.Current)
@@ -147,7 +156,16 @@ func projectContext(q contextRequest, state *installation, c vibeSettings) (proj
 	} else if q.Used != nil {
 		b = adjust(b, *q.Used)
 	}
-	p = projection{Version: 1, Window: b.window, Used: q.Used, TextBytes: state.TextBytes, Readers: b.readers, Brief: b.brief, Result: b.reply, Phase: phase, Remaining: b.window - q.Reserved, Checkpoint: cp, Keep: []string{}, Omit: []string{}}
+	p = projection{Version: 1, Route: classify(cp.Latest), Window: b.window, Used: q.Used, TextBytes: state.TextBytes, Readers: b.readers, Brief: b.brief, Result: b.reply, Phase: phase, Remaining: b.window - q.Reserved, Checkpoint: cp, Keep: []string{}, Omit: []string{}}
+	if q.Inline {
+		p.Guidance = compactGuidance(p.Route)
+		if p.TextBytes > 0 && len(p.Guidance) > p.TextBytes {
+			return projection{}, errors.New("inline guidance exceeds byte limit")
+		}
+	}
+	if q.HistoryBudget > 0 {
+		p.Remaining = min(p.Remaining, q.HistoryBudget)
+	}
 	// Never silently consume the space for system instructions, current input,
 	// the summary and output. The host accounts for all of them in reserved.
 	if len(q.Groups) > 0 && (q.Reserved == 0 || b.source == fallbackSource) {
@@ -215,7 +233,7 @@ func contextCommand(base string, user bool, in io.Reader, out io.Writer) error {
 		return errors.New("settings unavailable. Verify host limits before projecting history")
 	}
 	data, err := io.ReadAll(io.LimitReader(in, 1<<20+1))
-	if err != nil || len(data) > 1<<20 {
+	if err != nil || len(data) > 1<<20 || !utf8.Valid(data) {
 		return errors.New("expected a bounded context request")
 	}
 	var q contextRequest

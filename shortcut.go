@@ -70,7 +70,7 @@ func entryPoints(files map[string][]byte) []string {
 func standaloneFiles(src map[string][]byte) map[string][]byte {
 	auto := string(src[shortcutFile])
 	auto = strings.Replace(auto, "disable-model-invocation: true\n", "", 1)
-	auto = strings.Replace(auto, "Use the matching plugin skill once if available.", "Work locally. Read the matching relative playbook if supported. Otherwise use these steps inline.", 1)
+	auto = strings.Replace(auto, "First load just the matching skill once unless already present. If unavailable, work inline.", "One model. Work inline. Open a playbook only if blocked. For named files use read_file directly. No shell for plan/review unless requested. For one-shot tasks omit OMV_NOTE.", 1)
 	files := map[string][]byte{}
 	for _, name := range []string{"plan", "review", "deepwork"} {
 		rel := "playbooks/" + name + ".md"

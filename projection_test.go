@@ -104,3 +104,28 @@ func TestHighInputNotice(t *testing.T) {
 		t.Fatal("unrelated agent")
 	}
 }
+
+func TestFirstSnapshotDoesNotMutateInput(t *testing.T) {
+	current := checkpoint{Session: "s", Worktree: "w", Latest: "plan", Facts: map[string]string{"old": "x", "unset": "", "valid": "yes"}, Cancelled: []string{"old"}}
+	p, err := mergeCheckpoint(nil, current)
+	if err != nil || len(p.Facts) != 1 || p.Facts["valid"] != "yes" || len(current.Facts) != 3 {
+		t.Fatal(p, err)
+	}
+	current.Cancelled = []string{" "}
+	if _, err = mergeCheckpoint(nil, current); err == nil {
+		t.Fatal("blank cancellation accepted")
+	}
+}
+
+func TestCompactHistoryCap(t *testing.T) {
+	st := &installation{Mode: "auto", Delivery: skillOnly}
+	q := contextRequest{Version: 1, Current: checkpoint{Session: "s", Worktree: "w", Latest: "请修复计费逻辑"}, Window: 32000, Reserved: 5000, Inline: true, HistoryBudget: 90, Groups: []historyGroup{{ID: "req+reply", Tokens: 100, Protected: true}}}
+	if _, err := projectContext(q, st, vibeSettings{}); err == nil {
+		t.Fatal("protected history squeezed out")
+	}
+	q.HistoryBudget = 100
+	p, err := projectContext(q, st, vibeSettings{})
+	if err != nil || p.Remaining != 0 || p.Route.ReadOnly || !strings.Contains(p.Guidance, "one writer") || p.Phase != "unknown" {
+		t.Fatal(p, err)
+	}
+}
