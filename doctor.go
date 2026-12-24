@@ -201,4 +201,17 @@ func reportDiscovery(out io.Writer, base string, user bool, prev *installation) 
 		}
 	}
 	reportSwitches(out, home, project)
+	checkAgentsMdSize(out, base, user)
+}
+
+func checkAgentsMdSize(out io.Writer, base string, user bool) {
+	if user {
+		return
+	}
+	path := filepath.Join(filepath.Dir(base), "AGENTS.md")
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Size() <= 8192 {
+		return
+	}
+	fmt.Fprintf(out, "Tip: %s is %d bytes; Vibe injects AGENTS.md into subagents too. Keep hard rules short and move reference docs to skills/ or docs/.\n", path, info.Size())
 }

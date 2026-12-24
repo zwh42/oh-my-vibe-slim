@@ -6,7 +6,7 @@
 
 先确认用户实际使用官方 Vibe 还是自定义宿主。自定义宿主按第 2 节单独处理，跳过官方 `vibe --version` 和默认路径推断。已知目标的原位升级先沿用安装记录。
 
-**长任务。** 默认无需额外依赖或存储。Skill-only 分开验证计划、审查与授权修改。有条件时触发一次压缩，核对一个原始编号和一个取消项。支持本地命令的宿主可选用 `docs/skill_host.py`、`omv route` 和带 `inline: true` 的 `omv context`。安装时不主动开启持久化。另行选择私有目录 `OMV_MEMORY_DIR` 后才启用 `omv memory` 和 Plugin 自动模式第 4 个钩子 post_agent 的短交接存储，仅用于 omv 主代理，内容未经核实。分别验证保存和恢复。如需清理，先执行 `forget` 再停用或卸载。详见 docs/adaptive-context.md。
+**长任务。** 默认无需额外依赖或存储。Skill-only 分开验证计划、审查与授权修改。有条件时触发一次压缩，核对一个原始编号和一个取消项。支持本地命令的宿主可选用 `docs/skill_host.py`、`omv route`、`omv handoff`（只读采集 git 状态/diff、可选检查点、验收摘要与最近溢写 ID）和带 `inline: true` 的 `omv context`。请保持项目 `AGENTS.md` 精简（Vibe 也会将其注入子代理，厚文档建议迁入 skills/ 或 docs/）。安装时不主动开启持久化。Plugin 自动模式安装 5 个非严格钩子：`pre_agent`（context）、`pre_tool`（spawn-guard 守门 `agents.spawn` 简报）、`post_tool`（tool-guard）、`post_llm`（usage）和 `post_agent`（checkpoint）。另行选择项目外私有目录 `OMV_MEMORY_DIR`（0700）后才启用 `omv memory` 和 `post_agent` 短交接存储（仅限 omv 主代理，内容未经核实）。同时设置 `OMV_SPILL=1` 才会对超长纯文本 `bash`/搜索成功输出脱敏落盘到 `$OMV_MEMORY_DIR/spills/`，并提供纯 Go BM25 检索（`omv spill list|read|search|purge`）。分别验证保存和恢复。如需清理，先执行 `forget` / `spill purge` 再停用或卸载。详见 docs/adaptive-context.md。
 
 ## 1. 找到离线安装器
 

@@ -15,4 +15,4 @@ Choose a playbook by outcome. First load just the matching skill once unless alr
 - Otherwise answer directly. On resume recheck scope, writer and unknown side effects. Complete only gaps.
 - Only for ongoing tasks: end each reply with one short line: OMV_NOTE: initial IDs and constants verbatim | constraints and cancellations | progress, evidence IDs, next gap. No repeated lists. Replace stale values. Never infer new rules. No secrets or logs. Reconcile after compaction.
 
-Use small excerpts. Skip unchanged reads. Never verify stale, failed, truncated or zero-case checks. After two equivalent failures change approach or stop.
+Use small excerpts; filter bulky output in `run_typescript`. Skip unchanged reads. Never verify stale, failed, truncated or zero-case checks. After two equivalent failures change approach or stop.

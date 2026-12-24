@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.13.0 · 2026-12-24
+
+- Extract actual `auto_compact_threshold`, `max_output_tokens`, `agent_max_output_tokens`, `max_subagents` and `max_concurrent_subagents` values from Vibe configuration files and environment overrides to tighten budgets, reader caps, early compaction warnings and spill thresholds for weaker or constrained-window models.
+- Add a non-strict `pre_tool` `spawn-guard` hook on `agents.spawn` that appends concise single-task scope and role/config-bounded return contracts without injecting unsupported `context` fields on Vibe 3.2.7–3.2.9 CLI (downgrading explicit caller-supplied `forked` context to `fresh` unless `[allow-fork]` is set).
+- Add read-only `omv handoff` (Vibe config summary, `git status`/`diff --stat`, optional checkpoint, evidence summary and recent spill IDs, bounded with `clipHeadTail`).
+- Add double-opt-in private output spilling and pure-Go bilingual BM25 search (`OMV_MEMORY_DIR` + `OMV_SPILL=1`, `omv spill list|read|search|purge`) for oversized plain-text `bash`/search successes with secret redaction on both disk and preview, `pre_agent` role mapping, symlink-canonicalized scope hashing and FIFO quota pruning. Never replaces errors, timeouts, `read_file`, `edit`, `write_file`, `agents.*` or `run_typescript`.
+- Add a read-only `doctor` tip when a project `AGENTS.md` exceeds 8192 bytes, and concise `run_typescript` filtering / `omv handoff` guidance in core skills. Verified against both Mistral Vibe CLI 3.2.7 and 3.2.9 (`harness 0.1.53`).
+
 ## 1.12.0 · 2026-12-23
 
 - Shorten the shared selector and work instructions. Add a bilingual offline route hint for the latest request. Keep Swarm explicit and planning and review read-only.

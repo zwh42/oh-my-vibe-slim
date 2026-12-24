@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/BurntSushi/toml"
@@ -15,19 +16,44 @@ import (
 // Only retain fields relevant to the budget. Never copy raw configuration,
 // provider credentials or parser diagnostics into output or the receipt.
 type modelSettings struct {
-	name, provider string
-	window         int
-	hasThreshold   bool
+	name, provider   string
+	window           int
+	hasThreshold     bool
+	compactThreshold int
+	maxOutputTokens  int
 }
 
 type vibeSettings struct {
-	harness        bool
-	window         int
-	active         string
-	models         map[string]modelSettings
-	hasThreshold   bool
-	subagentsOff   bool
-	projectAliases map[string]bool
+	harness                bool
+	window                 int
+	active                 string
+	models                 map[string]modelSettings
+	hasThreshold           bool
+	compactThreshold       int
+	agentMaxOutputTokens   int
+	subagentsOff           bool
+	maxSubagents           int
+	maxConcurrentSubagents int
+	projectAliases         map[string]bool
+}
+
+func configInt(v any) int {
+	var n int64
+	switch x := v.(type) {
+	case int64:
+		n = x
+	case json.Number:
+		n, _ = x.Int64()
+	case string:
+		parsed, err := strconv.ParseInt(strings.TrimSpace(x), 10, 64)
+		if err == nil {
+			n = parsed
+		}
+	}
+	if n > 0 && n <= 100000000 {
+		return int(n)
+	}
+	return 0
 }
 
 func (c *vibeSettings) merge(alias string, row map[string]any, project bool) {
@@ -63,6 +89,12 @@ func (c *vibeSettings) merge(alias string, row map[string]any, project bool) {
 	}
 	if _, ok := row["auto_compact_threshold"]; ok {
 		m.hasThreshold = true
+		if n := configInt(row["auto_compact_threshold"]); n > 0 {
+			m.compactThreshold = n
+		}
+	}
+	if n := configInt(row["max_output_tokens"]); n > 0 {
+		m.maxOutputTokens = n
 	}
 	c.models[alias] = m
 	if project {
@@ -141,9 +173,21 @@ func (c *vibeSettings) read(path string, project bool) error {
 	}
 	if _, ok := cfg["auto_compact_threshold"]; ok {
 		c.hasThreshold = true
+		if n := configInt(cfg["auto_compact_threshold"]); n > 0 {
+			c.compactThreshold = n
+		}
+	}
+	if n := configInt(cfg["agent_max_output_tokens"]); n > 0 {
+		c.agentMaxOutputTokens = n
 	}
 	if enabled, ok := cfg["enable_subagents"].(bool); ok {
 		c.subagentsOff = !enabled
+	}
+	if n := configInt(cfg["max_subagents"]); n > 0 {
+		c.maxSubagents = n
+	}
+	if n := configInt(cfg["max_concurrent_subagents"]); n > 0 {
+		c.maxConcurrentSubagents = n
 	}
 	switch rows := cfg["models"].(type) {
 	case []map[string]any:
@@ -226,14 +270,20 @@ func loadSettings(base string, user bool, harness string) (vibeSettings, error) 
 	if active := os.Getenv("VIBE_ACTIVE_MODEL"); active != "" {
 		c.active = active
 	}
-	if os.Getenv("VIBE_AUTO_COMPACT_THRESHOLD") != "" {
+	if raw := os.Getenv("VIBE_AUTO_COMPACT_THRESHOLD"); raw != "" {
 		c.hasThreshold = true
+		if n := configInt(raw); n > 0 {
+			c.compactThreshold = n
+		}
 	}
 	switch strings.ToLower(strings.TrimSpace(os.Getenv("VIBE_ENABLE_SUBAGENTS"))) {
 	case "0", "false", "no":
 		c.subagentsOff = true
 	case "1", "true", "yes":
 		c.subagentsOff = false
+	}
+	if n := configInt(os.Getenv("VIBE_MAX_CONCURRENT_SUBAGENTS")); n > 0 {
+		c.maxConcurrentSubagents = n
 	}
 	return c, nil
 }

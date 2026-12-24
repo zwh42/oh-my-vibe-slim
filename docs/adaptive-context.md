@@ -175,6 +175,17 @@ Plugin auto mode also installs a stateless, non-strict `post_tool` guardrail (`o
 
 An oversized tool result receives a narrow-read reminder. The guard does not rewrite or hide the original output. A non-strict `post_llm` hook for OMV primary agents compares per-response input tokens with the previous index and may display a high-pressure UI notice. This neither denies a response nor requests a retry. The index can lag and notices can repeat. Without explicit opt-in OMV persists no session data.
 
+### Vibe config signals, `spawn-guard`, `handoff` and opt-in `spill`
+
+Plugin Auto reads more than `max_context_length` from Vibe's `config.d/*.toml`, `config.toml` and scoped project `.vibe/config.toml` (plus `VIBE_AUTO_COMPACT_THRESHOLD`, `VIBE_ENABLE_SUBAGENTS` and `VIBE_MAX_CONCURRENT_SUBAGENTS`):
+
+- Actual `auto_compact_threshold` (per-model or global): displayed as `Vibe compact=<T>` and triggers an early handoff warning at 75% of that threshold when lower than the model window.
+- `max_output_tokens` / `agent_max_output_tokens`: tightens the `reply` target in both `turnBudget` and `spawn-guard`.
+- `max_concurrent_subagents`: caps the coordinator's `readers` allowance even on wide windows.
+- `spawn-guard` (`pre_tool`, `match = "agents.spawn"`): appends a single-task `[OMV spawn contract]` with role/config-bounded token and byte targets to spawned briefs inside `run_typescript`. It never injects an unsupported `context` field (verified on Vibe 3.2.7 and 3.2.9 CLI, where only `name`, `message` and `config_name` are allowed); if a caller explicitly passes `context: {mode: "forked"}`, it downgrades to `"fresh"` unless `[allow-fork]` is present.
+- `omv handoff [--project DIR | --user] [--session ID] [--worktree DIR] [--evidence FILE] [--bytes N]`: read-only deterministic snapshot combining Vibe config summary, `git status`/`diff --stat`, optional `OMV_MEMORY_DIR` checkpoint, optional `omv evidence` summary and recent spill IDs, bounded by `clipHeadTail`.
+- Opt-in output spilling (`OMV_MEMORY_DIR` with mode `0700` **and** `OMV_SPILL=1`): spills oversized successful plain-text outputs from `file_system.bash`, `grep`, `search` and `find` (threshold adapts to Vibe config: `6 KiB` for `<=128K` or `auto_compact_threshold <=100K`, `8 KiB` for `<=256K`, `12 KiB` otherwise, capped by `--context-bytes`). Common secrets are redacted before saving **and** before generating the head/tail preview. Errors, timeouts, `read_file`, `edit`, `write_file`, `agents.*` and `run_typescript` are never replaced. Query with `omv spill list|read|search|purge` (pure-Go bilingual BM25, no SQLite or Node.js).
+
 ### Optional UTF-8 limit & diff summary
 
 `--context-bytes 200000` and `--context-bytes 200KB` mean 200,000 bytes. `200KiB` means 204,800. The range is 1 to 1,073,741,824 bytes. K and M are decimal, KiB and MiB binary. Enter `200k bytes=200KiB` in setup to set both values or `bytes=auto` to remove only the byte limit. It is off by default and retained on upgrade.

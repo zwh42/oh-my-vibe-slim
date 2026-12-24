@@ -225,13 +225,17 @@ def run(archive):
         verify(runtime.read_bytes() == data, "installed hook is self-contained")
         hooks = tomllib.loads((plugin / "ai.mistral.vibe/hooks.toml").read_text())
         hook = hooks["hooks"][0]
-        guard = hooks["hooks"][1]
+        spawn = hooks["hooks"][1]
+        guard = hooks["hooks"][2]
+        usage = hooks["hooks"][3]
+        ckpt = hooks["hooks"][4]
         verify(
-            len(hooks["hooks"]) == 4 and hooks["hooks"][3]["type"] == "post_agent"
-            and hooks["hooks"][2]["type"] == "post_llm" and not hooks["hooks"][2]["strict"]
+            len(hooks["hooks"]) == 5 and ckpt["type"] == "post_agent" and not ckpt["strict"]
+            and usage["type"] == "post_llm" and not usage["strict"]
+            and spawn["type"] == "pre_tool" and spawn["match"] == "agents.spawn" and not spawn["strict"]
             and hook["type"] == "pre_agent" and hook["timeout"] == 10 and not hook["strict"]
             and guard["type"] == "post_tool" and guard["timeout"] == 5 and not guard["strict"],
-            "context and stateless tool-guard hooks fail open",
+            "context, spawn-guard and stateless tool-guard hooks fail open",
         )
         swarm = plugin / "skills/swarm/SKILL.md"
         verify(

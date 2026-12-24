@@ -8,11 +8,11 @@ On a host with only standalone skills, use Skill-only. Keep the last short `OMV_
 
 If the host can run local commands, use [the optional adapter](docs/skill_host.py) with [context v1](docs/adaptive-context.md#local-checkpoints). It can pass just the selected workflow, confirmed facts and recent evidence. Use `omv route` on the current instruction alone to inspect the recommendation. Enforce tool limits in the host.
 
-Persistence is off by default. A private `OMV_MEMORY_DIR` enables explicit `omv memory` calls and, under Plugin Auto with `vibe --agent omv`, advisory recall. Keep sensitive work out of the store.
+Persistence is off by default. A private `OMV_MEMORY_DIR` enables explicit `omv memory` calls and, under Plugin Auto with `vibe --agent omv`, advisory recall. Adding `OMV_SPILL=1` additionally enables redacted plain-text output spilling and pure-Go BM25 retrieval (`omv spill list|read|search|purge`). Use `omv handoff` for a read-only deterministic snapshot of Vibe config, git state, checkpoint, evidence and recent spill IDs. Keep sensitive work out of the store.
 
 ## Choose delivery first
 
-The 1.12.0 installation agent checks the actual host before recommending a route. Follow the [installation guide](INSTALL.md). Use `omv detect --harness /actual/executable --json` for an isolated loopback test of a trusted compatible CLI or `omv detect --observations --json` for verified local observations. Detection leaves the deployment untouched.
+The 1.13.0 installation agent checks the actual host before recommending a route. Follow the [installation guide](INSTALL.md). Use `omv detect --harness /actual/executable --json` for an isolated loopback test of a trusted compatible CLI or `omv detect --observations --json` for verified local observations. Detection leaves the deployment untouched.
 
 | Confirmed capability | Recommended delivery | Fresh install flag |
 | --- | --- | --- |
@@ -134,7 +134,7 @@ The core installer is a static 64-bit Linux executable. Check `uname -m` on the 
 | `x86_64` | [omv-linux-amd64](https://github.com/zwh42/oh-my-vibe-slim/releases/latest/download/omv-linux-amd64) | [SHA-256](https://github.com/zwh42/oh-my-vibe-slim/releases/latest/download/omv-linux-amd64.sha256) |
 | `aarch64` or `arm64` | [omv-linux-arm64](https://github.com/zwh42/oh-my-vibe-slim/releases/latest/download/omv-linux-arm64) | [SHA-256](https://github.com/zwh42/oh-my-vibe-slim/releases/latest/download/omv-linux-arm64.sha256) |
 
-From the folder containing the two files, set `PROJECT` to an existing project. Keep the installer for updates, checks and removal. For an offline archive that needs only `tar` and `gzip` (no `unzip`, zero glibc dependency, baseline x86-64 and ARM64), download `oh-my-vibe-slim-1.12.0-linux-offline.tar.gz` (or the `-with-packs` variant) with its `.sha256`, extract with `tar -xzf`, and run `./install.sh install --project "$PROJECT"`.
+From the folder containing the two files, set `PROJECT` to an existing project. Keep the installer for updates, checks and removal. For an offline archive that needs only `tar` and `gzip` (no `unzip`, zero glibc dependency, baseline x86-64 and ARM64), download `oh-my-vibe-slim-1.13.0-linux-offline.tar.gz` (or the `-with-packs` variant) with its `.sha256`, extract with `tar -xzf`, and run `./install.sh install --project "$PROJECT"`.
 
 ```sh
 PROJECT="$HOME/Projects/my-app"
@@ -165,7 +165,7 @@ PROJECT="$HOME/Projects/my-app"
 
 If a previous OMV installation enabled optional packs, run the core installer with `install --with none` to remove only OMV-managed copies. The installer stops before changing files if you omit that choice. To retain those packs, upgrade with the separate `with-packs` edition. Both editions preserve model and context choices.
 
-Download **oh-my-vibe-slim-1.12.0-offline.zip** and its **.sha256** file from Releases. GitHub's auto-generated source archives omit the executables. Transfer both files to the target machine. On macOS run `shasum -a 256 -c oh-my-vibe-slim-1.12.0-offline.zip.sha256` before extracting. On Linux use `sha256sum -c` (or use `oh-my-vibe-slim-1.12.0-linux-offline.tar.gz` with `tar -xzf`). On Windows compare `Get-FileHash` with the checksum. The extracted archive also includes per-file SHA256SUMS.
+Download **oh-my-vibe-slim-1.13.0-offline.zip** and its **.sha256** file from Releases. GitHub's auto-generated source archives omit the executables. Transfer both files to the target machine. On macOS run `shasum -a 256 -c oh-my-vibe-slim-1.13.0-offline.zip.sha256` before extracting. On Linux use `sha256sum -c` (or use `oh-my-vibe-slim-1.13.0-linux-offline.tar.gz` with `tar -xzf`). On Windows compare `Get-FileHash` with the checksum. The extracted archive also includes per-file SHA256SUMS.
 
 You can also run the self-contained installer via package managers (all ship prebuilt static binaries with zero postinstall downloads):
 - **PyPI / Python**: `uvx oh-my-vibe-slim install --project "$PROJECT"` or `pip install oh-my-vibe-slim && omv install --project "$PROJECT"`
@@ -209,7 +209,7 @@ If listed as `/pstack:poteto-mode` or `/superpowers:test-driven-development`, us
 
 Install external skills separately. Some require supporting skills, files or host-specific tools. For example, `grill-me` needs `grilling`. Report missing prerequisites and pause dependent steps. Neither edition bundles the full third-party toolchains.
 
-**Optional offline adaptations.** Only if you want the nine extra commands below, download `oh-my-vibe-slim-1.12.0-with-packs-offline.zip` (or `oh-my-vibe-slim-1.12.0-linux-with-packs-offline.tar.gz` on Linux) and its checksum. Use the installer from that archive in place of the core executable. Check the edition with `"$OMV" version`. Select the same installation target as before.
+**Optional offline adaptations.** Only if you want the nine extra commands below, download `oh-my-vibe-slim-1.13.0-with-packs-offline.zip` (or `oh-my-vibe-slim-1.13.0-linux-with-packs-offline.tar.gz` on Linux) and its checksum. Use the installer from that archive in place of the core executable. Check the edition with `"$OMV" version`. Select the same installation target as before.
 
 ```sh
 "$OMV" install --project "$PROJECT" --with all
@@ -303,7 +303,8 @@ OMV builds on [Mistral Vibe CLI](https://github.com/mistralai/mistral-vibe). Tha
 | --- | --- |
 | [oh-my-opencode-slim](https://github.com/alvinunreal/oh-my-opencode-slim) | Keep roles small and let the primary agent handle simple tasks directly. |
 | [Oh My ClaudeCode](https://github.com/Yeachan-Heo/oh-my-claudecode) and [Oh My Codex](https://github.com/Yeachan-Heo/oh-my-codex) | Ask only questions that change the plan, track existing failures and stop unproductive retries. |
-| [Oh My Pi](https://github.com/can1357/oh-my-pi) | Ask for a counterexample at risky decisions and highlight new diagnostics. |
+| [Oh My Pi](https://github.com/can1357/oh-my-pi) | Ask for a counterexample at risky decisions, highlight new diagnostics, isolate subagent context and explore spill/artifact recovery without raw transcript forks. |
+| [context-mode](https://github.com/mksglu/context-mode) | Architectural reference only (ELv2, Node.js `>=24.15.0` / `node:sqlite`): informed filtering bulky outputs in Vibe's native `run_typescript` and an independent, opt-in pure-Go BM25 spill store. No source or runtime is bundled in OMV. |
 | [Kimi Code CLI](https://github.com/MoonshotAI/kimi-code) | Verify outcomes independently of task status and resume only the missing work. |
 | [Superpowers](https://github.com/obra/superpowers) and [Get Shit Done](https://github.com/gsd-build/get-shit-done) (now [GSD Core](https://github.com/open-gsd/gsd-core)) | Reproduce failures, verify fixes with fresh evidence and preserve a short handoff when pausing. |
 
@@ -317,7 +318,7 @@ From a source checkout use Go 1.24+ and Python 3.12+ with the vendored Go TOML p
 go test ./...
 go vet ./...
 python3 scripts/release.py
-python3 tests/offline.py dist/oh-my-vibe-slim-1.12.0-offline.zip
+python3 tests/offline.py dist/oh-my-vibe-slim-1.13.0-offline.zip
 go build -o dist/omv .
 python3 tests/integration.py
 ```

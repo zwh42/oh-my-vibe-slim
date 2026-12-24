@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "omv",
-  "version": "1.12.0",
+  "version": "1.13.0",
   "description": "Describe a task with /omv:auto for planning, implementation or review with per-requirement evidence.",
   "repository": "https://github.com/zwh42/oh-my-vibe-slim",
   "extensions": {

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -59,6 +60,7 @@ func addRuntime(files map[string][]byte, base string, p policy) error {
 	}
 	quoted, _ := json.Marshal(command)
 	quotedTool, _ := json.Marshal(toolCmd)
+	quotedSpawn, _ := json.Marshal(strings.TrimSuffix(command, "context-hook") + "spawn-hook")
 	quotedCheckpoint, _ := json.Marshal(strings.TrimSuffix(command, "context-hook") + "checkpoint-hook")
 	quotedUsage, _ := json.Marshal(strings.TrimSuffix(command, "context-hook") + "usage-hook")
 	// Vibe's deadline includes OS launch checks before the helper reaches
@@ -72,12 +74,21 @@ strict = false
 description = "Adjust OMV handoffs using local model and session metadata."
 
 [[hooks]]
+name = "spawn-guard"
+type = "pre_tool"
+match = "agents.spawn"
+command = %s
+timeout = 5
+strict = false
+description = "Inject OMV budget and concise return contract into spawned subagent briefs."
+
+[[hooks]]
 name = "tool-guard"
 type = "post_tool"
 command = %s
 timeout = 5
 strict = false
-description = "Flag nonzero command exits, timeouts, truncation and tool errors without storing logs."
+description = "Flag nonzero command exits, timeouts, truncation and tool errors; optionally spill large plain-text outputs when OMV_SPILL=1."
 
 [[hooks]]
 name = "usage"
@@ -94,7 +105,7 @@ command = %s
 timeout = 5
 strict = false
 description = "Save only a final OMV_NOTE when a private OMV_MEMORY_DIR is enabled."
-`, quoted, quotedTool, quotedUsage, quotedCheckpoint))
+`, quoted, quotedSpawn, quotedTool, quotedUsage, quotedCheckpoint))
 	return nil
 }
 
@@ -395,6 +406,21 @@ func turnBudget(t turn, p policy) string {
 		effectiveUsed = roles["omv"].window - roles["omv"].window/2
 	}
 	main := adjust(roles["omv"], effectiveUsed)
+	if c.maxConcurrentSubagents > 0 && c.maxConcurrentSubagents < main.readers {
+		main.readers = c.maxConcurrentSubagents
+	}
+	activeModelCfg := lookupModel(c, main.alias)
+	compactLimit := activeModelCfg.compactThreshold
+	if compactLimit == 0 {
+		compactLimit = c.compactThreshold
+	}
+	outputCap := activeModelCfg.maxOutputTokens
+	if outputCap == 0 {
+		outputCap = c.agentMaxOutputTokens
+	}
+	if outputCap > 0 && outputCap < main.reply {
+		main.reply = outputCap
+	}
 	roles["omv"] = main
 	for _, r := range []string{"fixer", "oracle"} {
 		b := roles[r]
@@ -403,6 +429,9 @@ func turnBudget(t turn, p policy) string {
 		}
 		b.brief = min(main.brief, b.brief)
 		b.reply = min(main.reply, b.reply)
+		if rCfg := lookupModel(c, b.alias); rCfg.maxOutputTokens > 0 && rCfg.maxOutputTokens < b.reply {
+			b.reply = rCfg.maxOutputTokens
+		}
 		roles[r] = b
 	}
 	if t.Agent == "omv-inspect" {
@@ -446,6 +475,13 @@ func turnBudget(t turn, p policy) string {
 	if (role == "omv" || role == "inspect") && pressurePhase(main, &used) == "narrow" {
 		line += " Keep tool outputs narrow (line ranges, single tests, --stat)."
 	}
+	// Warn when approaching Vibe's configured auto_compact_threshold (e.g. early threshold for weak/200K models).
+	if (role == "omv" || role == "inspect") && compactLimit > 0 && compactLimit < main.window {
+		line += fmt.Sprintf(" Vibe compact=%s.", formatTokens(compactLimit))
+		if used > 0 && used >= compactLimit-compactLimit/4 {
+			line += " Approaching Vibe auto_compact_threshold; leave a short handoff now."
+		}
+	}
 	// Leave a copyable checkpoint before compaction without persisting session data.
 	if (role == "omv" || role == "inspect") && effectiveUsed > 0 && effectiveUsed >= main.window-main.window/2 {
 		line += " For unfinished work, leave a short handoff in chat: latest request, cancellations, scope, decisions, worktree, paths, evidence by ID, pending effects, next check. Recheck permissions, writer and local edits on resume."
@@ -461,6 +497,19 @@ func hook(in io.Reader, out io.Writer) {
 	var t turn
 	var p policy
 	if json.NewDecoder(io.LimitReader(in, 8<<20)).Decode(&t) == nil && readSmallJSON(policyName, &p) {
+		if t.Event == "pre_agent" && os.Getenv("OMV_SPILL") == "1" && os.Getenv("OMV_MEMORY_DIR") != "" && t.Session != "" && t.Agent != "" && filepath.IsAbs(t.CWD) {
+			root := t.Parent
+			if root == "" {
+				root = t.Session
+			}
+			base := p.Project
+			if base == "" {
+				base = vibeHome()
+			}
+			if filepath.IsAbs(base) {
+				recordAgentRole(base, root, filepath.Clean(t.CWD), t.Session, t.Agent)
+			}
+		}
 		if line := turnBudget(t, p); line != "" {
 			line += t.restoreHint(p)
 			json.NewEncoder(out).Encode(map[string]any{"hook_specific_output": map[string]string{"additional_context": line}})
@@ -470,12 +519,125 @@ func hook(in io.Reader, out io.Writer) {
 	fmt.Fprintln(out, "{}")
 }
 
+type preToolEvent struct {
+	Event   string         `json:"hook_event_name"`
+	Session string         `json:"session_id"`
+	Parent  string         `json:"parent_session_id"`
+	Dir     string         `json:"transcript_path"`
+	CWD     string         `json:"cwd"`
+	Tool    string         `json:"tool_name"`
+	Input   map[string]any `json:"tool_input"`
+}
+
+const spawnContractTag = "[OMV spawn contract]"
+
+// Inject a concise single-task budget contract into agents.spawn briefs.
+// Never add a "context" field when absent (Vibe 3.2.7 CLI rejects it). Only
+// downgrade an explicit caller-supplied context={mode:"forked"} to "fresh"
+// unless the brief opts in with [allow-fork].
+func spawnGuard(ev preToolEvent, p policy) (map[string]any, string, bool) {
+	if ev.Event != "pre_tool" || (ev.Tool != "agents.spawn" && ev.Tool != "agents_spawn") || ev.Input == nil {
+		return nil, "", false
+	}
+	msg, ok := ev.Input["message"].(string)
+	if !ok {
+		return nil, "", false
+	}
+	updated := make(map[string]any, len(ev.Input))
+	maps.Copy(updated, ev.Input)
+	changed := false
+	notice := ""
+
+	if rawCtx, hasCtx := updated["context"]; hasCtx {
+		if ctxMap, isMap := rawCtx.(map[string]any); isMap && ctxMap["mode"] == "forked" && !strings.Contains(msg, "[allow-fork]") {
+			updated["context"] = "fresh"
+			changed = true
+			notice = "OMV downgraded forked spawn context to fresh (add [allow-fork] to opt in)."
+		}
+	}
+
+	if !strings.Contains(msg, spawnContractTag) {
+		replyCap := 512
+		if filepath.IsAbs(ev.CWD) {
+			t := turn{Event: "pre_agent", Session: ev.Session, Parent: ev.Parent, Dir: ev.Dir, CWD: ev.CWD, Agent: "omv"}
+			c, models := turnSettings(t, p, "omv")
+			self := t.index(t.Session)
+			self.apply(&c, models, "omv")
+			roles := resolve(c, models, p.Contexts)
+			main := adjust(roles["omv"], self.Entry.Session.Usage.Total)
+			replyCap = main.reply
+			if mCfg := lookupModel(c, main.alias); mCfg.maxOutputTokens > 0 && mCfg.maxOutputTokens < replyCap {
+				replyCap = mCfg.maxOutputTokens
+			} else if c.agentMaxOutputTokens > 0 && c.agentMaxOutputTokens < replyCap {
+				replyCap = c.agentMaxOutputTokens
+			}
+			if cfg, ok := updated["config_name"].(string); ok {
+				switch cfg {
+				case "omv:fixer":
+					replyCap = min(replyCap, roles["fixer"].reply)
+					if fCfg := lookupModel(c, roles["fixer"].alias); fCfg.maxOutputTokens > 0 && fCfg.maxOutputTokens < replyCap {
+						replyCap = fCfg.maxOutputTokens
+					}
+				case "omv:oracle":
+					replyCap = min(replyCap, roles["oracle"].reply)
+					if oCfg := lookupModel(c, roles["oracle"].alias); oCfg.maxOutputTokens > 0 && oCfg.maxOutputTokens < replyCap {
+						replyCap = oCfg.maxOutputTokens
+					}
+				}
+			}
+		}
+		contract := fmt.Sprintf("\n\n%s Single-task scope. Target <=%d tokens", spawnContractTag, replyCap)
+		if p.TextBytes > 0 && p.TextBytes <= maxTextBytes {
+			contract += fmt.Sprintf(" (<=%d UTF-8 bytes)", p.TextBytes)
+		}
+		contract += ". Return paths, line numbers only from numbered output, exit status, blockers and gaps; do not dump raw logs. No nested delegation."
+		updated["message"] = msg + contract
+		changed = true
+	}
+
+	if !changed {
+		return nil, "", false
+	}
+	return updated, notice, true
+}
+
+func spawnHook(in io.Reader, out io.Writer) {
+	var ev preToolEvent
+	var p policy
+	if json.NewDecoder(io.LimitReader(in, 4<<20)).Decode(&ev) == nil && readSmallJSON(policyName, &p) {
+		if updated, notice, ok := spawnGuard(ev, p); ok {
+			resp := map[string]any{
+				"hook_specific_output": map[string]any{"tool_input": updated},
+			}
+			if notice != "" {
+				resp["system_message"] = notice
+			}
+			json.NewEncoder(out).Encode(resp)
+			return
+		}
+	}
+	fmt.Fprintln(out, "{}")
+}
+
 type toolEvent struct {
-	Event  string         `json:"hook_event_name"`
-	Tool   string         `json:"tool_name"`
-	Status string         `json:"tool_status"`
-	Output map[string]any `json:"tool_output"`
-	Text   string         `json:"tool_output_text"`
+	Event   string         `json:"hook_event_name"`
+	Session string         `json:"session_id"`
+	Parent  string         `json:"parent_session_id"`
+	Dir     string         `json:"transcript_path"`
+	CWD     string         `json:"cwd"`
+	Tool    string         `json:"tool_name"`
+	Status  string         `json:"tool_status"`
+	Output  map[string]any `json:"tool_output"`
+	Text    string         `json:"tool_output_text"`
+}
+
+func isSpillableTool(name string) bool {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "file_system.bash", "bash", "file_system.grep", "grep", "file_system.search", "search", "file_system.find", "find":
+		return true
+	default:
+		return false
+	}
 }
 
 func isShellTool(name string) bool {
@@ -552,14 +714,81 @@ func toolGuard(ev toolEvent) string {
 	return ""
 }
 
+func spillThresholdForTurn(ev toolEvent, p policy) int {
+	threshold := spillDefaultLimit
+	if filepath.IsAbs(ev.CWD) {
+		t := turn{Event: "pre_agent", Session: ev.Session, Parent: ev.Parent, Dir: ev.Dir, CWD: ev.CWD, Agent: "omv"}
+		c, models := turnSettings(t, p, "omv")
+		self := t.index(t.Session)
+		parent := self
+		if ev.Parent != "" {
+			parent = t.index(ev.Parent)
+		}
+		parent.apply(&c, models, "omv")
+		main := resolve(c, models, p.Contexts)["omv"]
+		mCfg := lookupModel(c, main.alias)
+		compactLimit := mCfg.compactThreshold
+		if compactLimit == 0 {
+			compactLimit = c.compactThreshold
+		}
+		switch {
+		case main.window <= 128000 || (compactLimit > 0 && compactLimit <= 100000):
+			threshold = 6 * 1024
+		case main.window <= 256000:
+			threshold = 8 * 1024
+		}
+	}
+	if p.TextBytes > 0 && p.TextBytes < threshold {
+		threshold = max(1024, p.TextBytes)
+	}
+	return threshold
+}
+
 func toolHook(in io.Reader, out io.Writer) {
 	var ev toolEvent
-	if json.NewDecoder(io.LimitReader(in, 2<<20)).Decode(&ev) == nil {
+	if json.NewDecoder(io.LimitReader(in, 8<<20)).Decode(&ev) == nil {
 		line := toolGuard(ev)
 		if line == "" && ev.Event == "post_tool" && len(ev.Text) > 0 {
 			var p policy
-			if readSmallJSON(policyName, &p) && p.TextBytes > 0 && len(ev.Text) > p.TextBytes {
-				line = "[OMV] Result exceeds the excerpt cap. Keep its source and exit status. Use a narrow range for follow-up and do not paste the full result."
+			if readSmallJSON(policyName, &p) {
+				if os.Getenv("OMV_SPILL") == "1" && os.Getenv("OMV_MEMORY_DIR") != "" &&
+					strings.EqualFold(ev.Status, "success") && isSpillableTool(ev.Tool) &&
+					ev.Session != "" && filepath.IsAbs(ev.CWD) {
+					threshold := spillThresholdForTurn(ev, p)
+					if len(ev.Text) > threshold {
+						root := ev.Parent
+						if root == "" {
+							root = ev.Session
+						}
+						base := p.Project
+						if base == "" {
+							base = vibeHome()
+						}
+						if filepath.IsAbs(base) {
+							wt := filepath.Clean(ev.CWD)
+							agent := lookupAgentRole(base, root, wt, ev.Session, ev.Parent)
+							if entry, cleanText, err := saveSpill(base, root, wt, ev.Session, ev.Parent, agent, ev.Tool, ev.Text); err == nil {
+								var preview bytes.Buffer
+								previewCap := min(2048, threshold/2)
+								_ = clipHeadTail(strings.NewReader(cleanText), &preview, previewCap)
+								flags := ""
+								if entry.Redacted {
+									flags += " | redacted: true"
+								}
+								if entry.Truncated {
+									flags += " | entry_truncated: true"
+								}
+								reason := fmt.Sprintf("[OMV] Large output spilled (incomplete evidence; use `omv spill search --session %s --query ...` or `omv spill read --session %s --id %s`).\nid: %s | tool: %s | agent: %s | lines: %d | bytes: %d%s\n%s",
+									root, root, entry.ID, entry.ID, entry.Tool, entry.Agent, entry.Lines, entry.Bytes, flags, preview.String())
+								json.NewEncoder(out).Encode(map[string]string{"decision": "deny", "reason": reason})
+								return
+							}
+						}
+					}
+				}
+				if p.TextBytes > 0 && len(ev.Text) > p.TextBytes {
+					line = "[OMV] Result exceeds the excerpt cap. Keep its source and exit status. Use a narrow range for follow-up and do not paste the full result."
+				}
 			}
 		}
 		if line != "" {

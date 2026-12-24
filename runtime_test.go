@@ -31,15 +31,20 @@ func TestAdaptiveInstall(t *testing.T) {
 	if _, err := toml.Decode(h, &manifest); err != nil {
 		t.Fatal(err)
 	}
-	if len(manifest.Hooks) != 4 || manifest.Hooks[3].Type != "post_agent" || manifest.Hooks[3].Strict || manifest.Hooks[2].Type != "post_llm" || manifest.Hooks[2].Strict {
-		t.Fatalf("expected context, usage and tool-guard hooks, got %s", h)
+	if len(manifest.Hooks) != 5 || manifest.Hooks[4].Type != "post_agent" || manifest.Hooks[4].Strict || manifest.Hooks[3].Type != "post_llm" || manifest.Hooks[3].Strict {
+		t.Fatalf("expected context, spawn-guard, tool-guard, usage and checkpoint hooks, got %s", h)
 	}
 	hook := manifest.Hooks[0]
 	if hook.Type != "pre_agent" || !strings.Contains(hook.Command, "context-hook") ||
 		hook.Timeout != 10 || hook.Strict {
 		t.Fatalf("expected a non-strict context hook with a 10s deadline, got %s", h)
 	}
-	guard := manifest.Hooks[1]
+	spawn := manifest.Hooks[1]
+	if spawn.Type != "pre_tool" || !strings.Contains(spawn.Command, "spawn-hook") ||
+		spawn.Timeout != 5 || spawn.Strict {
+		t.Fatalf("expected a non-strict spawn-guard hook with a 5s deadline, got %s", h)
+	}
+	guard := manifest.Hooks[2]
 	if guard.Type != "post_tool" || !strings.Contains(guard.Command, "tool-hook") ||
 		guard.Timeout != 5 || guard.Strict {
 		t.Fatalf("expected a non-strict tool-guard hook with a 5s deadline, got %s", h)
@@ -341,5 +346,182 @@ func TestToolGuardHook(t *testing.T) {
 		if !strings.Contains(got, tc.want) || strings.Contains(got, "secret-token") {
 			t.Errorf("for %s: got %s, want %q", tc.payload, got, tc.want)
 		}
+	}
+}
+
+func TestSpawnGuardHook(t *testing.T) {
+	project := t.TempDir()
+	t.Chdir(project)
+	p := policy{Project: filepath.Join(project, ".vibe"), TextBytes: 8000, Contexts: windows{"omv": 256000, "oracle": 128000}}
+	raw, _ := json.Marshal(p)
+	write(t, policyName, string(raw))
+
+	run := func(ev preToolEvent) string {
+		data, _ := json.Marshal(ev)
+		var out bytes.Buffer
+		spawnHook(bytes.NewReader(data), &out)
+		return strings.TrimSpace(out.String())
+	}
+
+	// Normal spawn without "context" field must NOT inject "context" (Vibe 3.2.7 rejects it).
+	got := run(preToolEvent{
+		Event: "pre_tool", Session: "s1", CWD: project, Tool: "agents.spawn",
+		Input: map[string]any{"name": "o1", "config_name": "omv:oracle", "message": "Check risk"},
+	})
+	var resp struct {
+		Notice string `json:"system_message"`
+		Out    struct {
+			Input map[string]any `json:"tool_input"`
+		} `json:"hook_specific_output"`
+	}
+	if err := json.Unmarshal([]byte(got), &resp); err != nil {
+		t.Fatal(err, got)
+	}
+	if _, hasCtx := resp.Out.Input["context"]; hasCtx {
+		t.Fatalf("must not add context field when absent: %s", got)
+	}
+	msg, _ := resp.Out.Input["message"].(string)
+	if !strings.Contains(msg, spawnContractTag) || !strings.Contains(msg, "<=512 tokens") || !strings.Contains(msg, "<=8000 UTF-8 bytes") {
+		t.Fatalf("unexpected rewritten message: %s", msg)
+	}
+
+	// Idempotent when tag already present.
+	if again := run(preToolEvent{
+		Event: "pre_tool", Session: "s1", CWD: project, Tool: "agents.spawn",
+		Input: map[string]any{"name": "o1", "config_name": "omv:oracle", "message": msg},
+	}); again != "{}" {
+		t.Fatalf("expected idempotent {}, got %s", again)
+	}
+
+	// Explicit forked context is downgraded to fresh unless [allow-fork] is present.
+	gotFork := run(preToolEvent{
+		Event: "pre_tool", Session: "s1", CWD: project, Tool: "agents.spawn",
+		Input: map[string]any{"name": "e1", "config_name": "explore", "message": "Find files", "context": map[string]any{"mode": "forked", "turns": "all"}},
+	})
+	if !strings.Contains(gotFork, `"context":"fresh"`) || !strings.Contains(gotFork, "downgraded") {
+		t.Fatalf("expected forked downgrade, got %s", gotFork)
+	}
+	gotAllow := run(preToolEvent{
+		Event: "pre_tool", Session: "s1", CWD: project, Tool: "agents.spawn",
+		Input: map[string]any{"name": "e1", "config_name": "explore", "message": "[allow-fork] Keep history", "context": map[string]any{"mode": "forked", "turns": "all"}},
+	})
+	if strings.Contains(gotAllow, `"context":"fresh"`) || !strings.Contains(gotAllow, spawnContractTag) {
+		t.Fatalf("expected allow-fork preservation + contract, got %s", gotAllow)
+	}
+
+	// Non-spawn or missing message fails open.
+	if got := run(preToolEvent{Event: "pre_tool", Tool: "file_system.bash", Input: map[string]any{"message": "x"}}); got != "{}" {
+		t.Fatalf("unexpected rewrite on non-spawn: %s", got)
+	}
+	if got := run(preToolEvent{Event: "pre_tool", Tool: "agents.spawn", Input: map[string]any{"name": "x"}}); got != "{}" {
+		t.Fatalf("unexpected rewrite without message: %s", got)
+	}
+}
+
+func TestToolHookOptInSpill(t *testing.T) {
+	project := t.TempDir()
+	memDir := t.TempDir()
+	if err := os.Chmod(memDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(project)
+	p := policy{Project: filepath.Join(project, ".vibe")}
+	raw, _ := json.Marshal(p)
+	write(t, policyName, string(raw))
+
+	big := "HEAD_MARKER\n" + strings.Repeat("ordinary log line\n", 800) + "sk-1234567890abcdefghijklmnop\nTAIL_MARKER\n"
+	ev := toolEvent{
+		Event: "post_tool", Session: "child-1", Parent: "root-1", CWD: project,
+		Tool: "file_system.bash", Status: "success", Output: map[string]any{"returncode": 0}, Text: big,
+	}
+	runTool := func(e toolEvent) string {
+		data, _ := json.Marshal(e)
+		var out bytes.Buffer
+		toolHook(bytes.NewReader(data), &out)
+		return strings.TrimSpace(out.String())
+	}
+
+	// Without OMV_SPILL=1, stays completely silent.
+	t.Setenv("OMV_MEMORY_DIR", memDir)
+	t.Setenv("OMV_SPILL", "")
+	if got := runTool(ev); got != "{}" {
+		t.Fatalf("must not spill when OMV_SPILL unset, got %s", got)
+	}
+
+	// Enable OMV_SPILL=1 and record child agent role via pre_agent.
+	t.Setenv("OMV_SPILL", "1")
+	preEv, _ := json.Marshal(turn{Event: "pre_agent", Session: "child-1", Parent: "root-1", CWD: project, Agent: "explore"})
+	var preOut bytes.Buffer
+	hook(bytes.NewReader(preEv), &preOut)
+
+	got := runTool(ev)
+	if !strings.Contains(got, `"decision":"deny"`) || !strings.Contains(got, "agent: explore") || !strings.Contains(got, "redacted: true") || strings.Contains(got, "sk-1234567890abcdefghijklmnop") {
+		t.Fatalf("unexpected spill response: %s", got)
+	}
+
+	// Non-whitelist tools and failing shell commands must NEVER be replaced/spilled.
+	for _, skip := range []toolEvent{
+		{Event: "post_tool", Session: "child-1", Parent: "root-1", CWD: project, Tool: "file_system.read_file", Status: "success", Text: big},
+		{Event: "post_tool", Session: "child-1", Parent: "root-1", CWD: project, Tool: "agents.list_configs", Status: "success", Text: big},
+		{Event: "post_tool", Session: "child-1", Parent: "root-1", CWD: project, Tool: "run_typescript", Status: "success", Text: big},
+		{Event: "post_tool", Session: "child-1", Parent: "root-1", CWD: project, Tool: "file_system.bash", Status: "success", Output: map[string]any{"returncode": 1}, Text: big},
+	} {
+		out := runTool(skip)
+		if strings.Contains(out, `"decision":"deny"`) {
+			t.Fatalf("must not spill %s: %s", skip.Tool, out)
+		}
+	}
+}
+
+func TestVibeConfigDrivenBudgetsAndSpillThreshold(t *testing.T) {
+	project := t.TempDir()
+	sessDir := filepath.Join(t.TempDir(), "s-cfg")
+	p := policy{Project: filepath.Join(project, ".vibe")}
+	write(t, filepath.Join(p.Project, "config.toml"), `active_model = "small-local"
+max_concurrent_subagents = 1
+agent_max_output_tokens = 384
+[models.small-local]
+name = "small-local"
+provider = "local"
+max_context_length = 200000
+auto_compact_threshold = 90000
+`)
+	fakeSummary(t, sessDir, "small-local", 200000, 70000)
+	ev := turn{Event: "pre_agent", InputKind: "user", Agent: "omv", Session: "s-cfg", Dir: sessDir, CWD: project, Prompt: "check"}
+	got := turnBudget(ev, p)
+	for _, want := range []string{
+		"Concurrent readers at most 1.",
+		"384 per result.",
+		"Vibe compact=90k.",
+		"Approaching Vibe auto_compact_threshold",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("missing %q in: %s", want, got)
+		}
+	}
+	// Spill threshold tightens automatically to 6 KiB when auto_compact_threshold <= 100k or window <= 128k.
+	th := spillThresholdForTurn(toolEvent{Event: "post_tool", Session: "s-cfg", Dir: sessDir, CWD: project}, p)
+	if th != 6*1024 {
+		t.Fatalf("expected 6KiB threshold for constrained config, got %d", th)
+	}
+	// Spawn guard respects agent_max_output_tokens from Vibe config.
+	updated, _, ok := spawnGuard(preToolEvent{
+		Event: "pre_tool", Session: "s-cfg", Dir: sessDir, CWD: project, Tool: "agents.spawn",
+		Input: map[string]any{"name": "e1", "config_name": "explore", "message": "search"},
+	}, p)
+	if !ok || !strings.Contains(updated["message"].(string), "<=384 tokens") {
+		t.Fatalf("unexpected spawnGuard msg: %v %v", ok, updated)
+	}
+	// Wide model with no tight compact threshold uses 12 KiB default.
+	write(t, filepath.Join(p.Project, "config.toml"), `active_model = "wide-local"
+[models.wide-local]
+name = "wide-local"
+provider = "local"
+max_context_length = 600000
+`)
+	fakeSummary(t, sessDir, "wide-local", 600000, 10000)
+	thWide := spillThresholdForTurn(toolEvent{Event: "post_tool", Session: "s-cfg", Dir: sessDir, CWD: project}, p)
+	if thWide != 12*1024 {
+		t.Fatalf("expected 12KiB threshold for wide model, got %d", thWide)
 	}
 }

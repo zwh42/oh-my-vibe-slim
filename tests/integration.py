@@ -192,6 +192,10 @@ def reply(messages):
         if WITH_PACKS and not results:
             return call("skill", name=compatibility.MANUAL_ONLY)
         return {"content": "END_OF_FIXTURE"}
+    if "OMV_SPILL_FIXTURE" in user_context(messages):
+        if not results:
+            return call("bash", command="python3 -c \"print('HEAD_OK'); [print(f'log line {i:04d} filler ok ok ok ok') for i in range(550)]; print('sk-1234567890abcdefghijklmnop'); print('NEEDLE_CHARGE_INVOICE_42')\"")
+        return {"content": "END_OF_FIXTURE"}
     if "OMV_WRITE_NOTE" in str(messages[-1]):
         return {"content": "END_OF_FIXTURE\nOMV_NOTE: keep literal Q-471, cancel A2"}
     if "OMV_WINDOW_FIXTURE" in str(messages[-1]):
@@ -496,6 +500,37 @@ args = {json.dumps(args)}
         and "Q-471" not in user_context(other[0]),
         "post_agent saves an opt-in note and pre_agent recalls only in the same session",
     )
+    spill_sid = str(uuid4())
+    spill_env = dict(env, OMV_MEMORY_DIR=str(store.resolve()), OMV_SPILL="1")
+    start = len(requests)
+    proc = subprocess.run(
+        ["vibe", "--agent", "omv", "--auto-approve", "--session-id", spill_sid, "-p", "OMV_SPILL_FIXTURE"],
+        env=spill_env, cwd=project, stdin=subprocess.DEVNULL, timeout=90, capture_output=True, text=True,
+    )
+    if proc.returncode or "END_OF_FIXTURE" not in proc.stdout:
+        raise RuntimeError(proc.stderr or proc.stdout or "Missing spill fixture reply")
+    spill_calls = [messages for _, messages in requests[start:]]
+    spill_tool_out = str([m["content"] for m in spill_calls[-1] if m["role"] == "tool"])
+    check(
+        "[OMV] Large output spilled" in spill_tool_out
+        and "redacted: true" in spill_tool_out
+        and "sk-1234567890abcdefghijklmnop" not in spill_tool_out,
+        "opt-in OMV_SPILL=1 replaces oversized bash output and redacts secrets",
+    )
+    hits_out = subprocess.check_output(
+        [str(BINARY), "spill", "search", "--project", str(project), "--session", spill_sid, "--query", "NEEDLE_CHARGE_INVOICE_42"],
+        env=spill_env, cwd=project, text=True,
+    )
+    check("NEEDLE_CHARGE_INVOICE_42" in hits_out and '"id":"s1"' in hits_out, "omv spill search finds spilled needle via BM25")
+    handoff_out = subprocess.check_output(
+        [str(BINARY), "handoff", "--project", str(project), "--session", spill_sid],
+        env=spill_env, cwd=project, text=True,
+    )
+    check("# OMV Deterministic Handoff" in handoff_out and "s1 (file_system.bash" in handoff_out, "omv handoff summarizes session and recent spill")
+    subprocess.run(
+        [str(BINARY), "spill", "purge", "--project", str(project), "--session", spill_sid],
+        env=spill_env, cwd=project, check=True, stdout=subprocess.DEVNULL,
+    )
     manage("doctor")
     info = json.loads(outputs[3])
     check(
@@ -508,6 +543,11 @@ args = {json.dumps(args)}
         "all three roles completed",
     )
     check(concurrent == {"explore", "oracle"}, "Explore and Oracle requests overlapped")
+    check(
+        writer and "[OMV spawn contract]" in str(writer[0][1])
+        and reviewer and "[OMV spawn contract]" in str(reviewer[0][1]),
+        "spawn-guard rewrites agents.spawn briefs inside run_typescript",
+    )
     check(
         writer and (project / "sample.txt").read_text() == "OMV_FIXTURE", "Fixer wrote sample.txt"
     )

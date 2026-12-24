@@ -60,6 +60,8 @@ const help = `Usage: omv install|upgrade|doctor|disable|enable|uninstall [--proj
        omv route < task.txt
        omv context (--project DIR | --user) < context.json
        omv memory (--project DIR | --user) < memory.json   (requires OMV_MEMORY_DIR)
+       omv handoff [--project DIR | --user] [--session ID] [--worktree DIR] [--evidence FILE] [--bytes N]
+       omv spill list|read|search|purge (--project DIR | --user) --session ID [options]   (requires OMV_MEMORY_DIR + OMV_SPILL=1)
        omv clip [--project DIR | --user] [--bytes N] [--head-tail] < text
        omv diff-summary [--bytes N] < patch.diff
        omv stamp FILE [FILE ...]
@@ -183,6 +185,10 @@ func runCommand(args []string, out io.Writer, preview *installPlan) (result erro
 			return errors.New("usage: omv diff-summary [--bytes N] < patch.diff")
 		}
 		return diffSummary(os.Stdin, out, diffLimit)
+	case "handoff":
+		return handoffCommand(args[1:], out)
+	case "spill":
+		return spillCommand(args[1:], out)
 	case "stamp":
 		return stamp(args[1:], out)
 	case "evidence":
@@ -715,6 +721,10 @@ func main() {
 	}
 	if len(os.Args) == 2 && os.Args[1] == "context-hook" {
 		hook(os.Stdin, os.Stdout)
+		return
+	}
+	if len(os.Args) == 2 && os.Args[1] == "spawn-hook" {
+		spawnHook(os.Stdin, os.Stdout)
 		return
 	}
 	if len(os.Args) == 2 && os.Args[1] == "usage-hook" {

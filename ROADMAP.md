@@ -1,5 +1,11 @@
 # Oh My Vibe Slim 路线图
 
+## 1.13.0 · 2026-12-24
+
+已将 Vibe 配置中的 `auto_compact_threshold`、`max_output_tokens`、`agent_max_output_tokens`、`max_subagents` 和 `max_concurrent_subagents` 接入预算、并发上限、提前压缩提醒和动态溢写阈值；新增 `pre_tool` `spawn-guard` 钩子（守门 `agents.spawn` 简报且不强插 CLI 未开放的 `context` 字段）、只读确定性交接 `omv handoff`，以及双重显式开启的私有脱敏溢写与纯 Go 中英文 BM25 检索 `omv spill`。参考 [Oh My Pi](https://github.com/can1357/oh-my-pi) 和 [context-mode](https://github.com/mksglu/context-mode) 的公开架构思路独立实现，不引入 ELv2 源码或 Node/SQLite 依赖。已在真实 Vibe 3.2.7 与 3.2.9 上验证，详见[宿主审核](docs/research/vibe-review-1.13.0.md)。
+
+后续若继续推进内核能力，建议以独立上游提案评估 Vibe 插件暴露 `pre_compaction`/`post_compaction` 以及子代理 `exclude_agents_md`；在真实模型上对照评测 `OMV_SPILL=1` 的净 token 节省与压缩后事实还原率。
+
 ## 1.12.0 · 2026-12-23
 
 已实现按本轮请求选择工作流、短交接、按会话和工作树保存检查点、撤销记录、按预算筛选历史。只有独立技能的宿主仍可直接使用。可调用本地程序的宿主可接入[示例](docs/skill_host.py)，不依赖插件、常驻进程或第二个模型。参见[宿主审核](docs/research/vibe-review-1.12.0.md)和[真实模型对照](docs/research/2026-12-23-real-1.12.0.md)。
