@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.13.1 · 2026-12-25
+
+- Redesign `README.md` and `README.zh-CN.md` with compact `shields.io` status badges (Release, CI, npm, PyPI, Go, Mistral Vibe `>=3.2.7`, MIT License), an upfront overview and Quick Start, structured agent/workflow/utility tables, and collapsible `<details>` sections while preserving the original project banner and all offline/PyPI link checks.
+
 ## 1.13.0 · 2026-12-24
 
 - Extract actual `auto_compact_threshold`, `max_output_tokens`, `agent_max_output_tokens`, `max_subagents` and `max_concurrent_subagents` values from Vibe configuration files and environment overrides to tighten budgets, reader caps, early compaction warnings and spill thresholds for weaker or constrained-window models.
