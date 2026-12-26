@@ -136,20 +136,20 @@ jobs:
           sha256sum -c -- *.sha256
           (cd npm && sha256sum -c -- *.sha256)
           cat > notes.md <<'NOTES'
-          ![Oh My Vibe Slim](https://raw.githubusercontent.com/zwh42/oh-my-vibe-slim/v1.13.1/docs/brand/oh-my-vibe-slim.webp)
+          ![Oh My Vibe Slim](https://raw.githubusercontent.com/zwh42/oh-my-vibe-slim/v1.14.0/docs/brand/oh-my-vibe-slim.webp)
 
-          **1.13.1** refreshes `README.md` and `README.zh-CN.md` across GitHub, npm, and PyPI with compact `shields.io` badges, an upfront overview and Quick Start, structured agent/workflow/utility tables, and collapsible sections while preserving the original banner and full 1.13.0 runtime behavior. Preview upgrades with `upgrade --user --dry-run --json` to retain delivery and limits.
+          **1.14.0** adds context-isolated, review-only project priority files (`.vibe/omv-watchdog.md` / `WATCHDOG.md`) that stay out of normal coding turns and inject secret-redacted, bounded excerpts only into `omv:oracle` briefs and review turns; upgrades `omv:oracle`, `omv-inspect`, `/omv:review`, and `/omv:deepwork` (shared across Plugin and Skill-only) with a 2–3 focused read/grep call budget, anti-noise rules, and `[blocker]`/`[concern]`/`[nit]` severity with a direct-evidence gate for every `[blocker]`; and extends `omv doctor` to check project watchdog files. Preview upgrades with `upgrade --user --dry-run --json` to retain delivery and limits.
 
-          **更新说明** 1.13.1 同步优化 GitHub、npm 与 PyPI 上的中英文 `README`，新增 `shields.io` 小徽章、前置项目介绍与快速开始、表格化角色/工作流/内置工具说明及折叠进阶文档，保持原项目 Banner 与 1.13.0 运行时行为不变。升级请先用 `upgrade --user --dry-run --json` 核对原交付方式与预算。
+          **更新说明** 1.14.0 新增与主代理上下文隔离的项目级审查红线清单（`.vibe/omv-watchdog.md` / `WATCHDOG.md`），日常编码零字节开销，仅在 `/omv:review`、`omv-inspect` 与 `omv:oracle` 简报中脱敏截断按需注入；同步为 `omv:oracle`、`omv-inspect`、`review` 与 `deepwork`（Plugin 与 Skill-only 共用）加入 2–3 次读工具调用预算、反噪声铁律与 `[blocker]`/`[concern]`/`[nit]` 三级严重度（`blocker` 须附直接证据）；`omv doctor` 新增 watchdog 清单体检。升级请先用 `upgrade --user --dry-run --json` 核对原交付方式与预算。
 
           **Package managers** — all embed prebuilt static binaries with zero postinstall downloads:
           - **PyPI**: `uvx oh-my-vibe-slim install --project "$PROJECT"` or `pip install oh-my-vibe-slim`
           - **npm**: `npx oh-my-vibe-slim install --project "$PROJECT"` (npmjs.org) or `npx @zwh42/oh-my-vibe-slim install --project "$PROJECT"` (GitHub Packages)
-          - **Go**: `go install github.com/zwh42/oh-my-vibe-slim@v1.13.1`
+          - **Go**: `go install github.com/zwh42/oh-my-vibe-slim@v1.14.0`
 
-          **Linux offline bundles** — download `oh-my-vibe-slim-1.13.1-linux-offline.tar.gz` (or `-with-packs`) with its `.sha256` for minimal or older-glibc Linux hosts that have `tar` and `gzip` without `unzip`. Both `omv-linux-amd64` (baseline x86-64) and `omv-linux-arm64` are statically linked (`CGO_ENABLED=0`, zero glibc dependency) and can also be downloaded directly as standalone binaries.
+          **Linux offline bundles** — download `oh-my-vibe-slim-1.14.0-linux-offline.tar.gz` (or `-with-packs`) with its `.sha256` for minimal or older-glibc Linux hosts that have `tar` and `gzip` without `unzip`. Both `omv-linux-amd64` (baseline x86-64) and `omv-linux-arm64` are statically linked (`CGO_ENABLED=0`, zero glibc dependency) and can also be downloaded directly as standalone binaries.
 
-          **Other platforms & review** — download `oh-my-vibe-slim-1.13.1-offline.zip` (or `-with-packs-offline.zip`) and verify its `.sha256`. Minimum supported version: Mistral Vibe CLI 3.2.7. [Upstream review](https://github.com/zwh42/oh-my-vibe-slim/blob/v1.13.1/docs/research/vibe-review-1.13.1.md).
+          **Other platforms & review** — download `oh-my-vibe-slim-1.14.0-offline.zip` (or `-with-packs-offline.zip`) and verify its `.sha256`. Minimum supported version: Mistral Vibe CLI 3.2.7. [Upstream review](https://github.com/zwh42/oh-my-vibe-slim/blob/v1.14.0/docs/research/vibe-review-1.14.0.md).
           NOTES
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "Oh My Vibe Slim $GITHUB_REF_NAME" --notes-file notes.md \

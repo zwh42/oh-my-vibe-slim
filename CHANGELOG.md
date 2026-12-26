@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.14.0 · 2026-12-26
+
+- Add context-isolated, review-only priority files (`.vibe/omv-watchdog.md` or `WATCHDOG.md`, inspired by Oh My Pi's `WATCHDOG.md` without background daemons or a mandatory second model). Normal coding turns receive zero extra bytes; `pre_agent` points `/omv:review`, `omv-inspect`, and `omv:oracle` turns to the watchdog file, and `spawn-guard` injects a secret-redacted, head-tail-clipped excerpt directly into `omv:oracle` spawn briefs.
+- Upgrade `omv:oracle`, `omv-inspect`, `omv:review`, and `omv:deepwork` (shared across Plugin and Skill-only playbooks) with a 2–3 focused read/grep call budget for quick checks, anti-noise rules (never restate parent-seen build/test/lint errors, police scope/diff size, or raise unsolicited backwards-compatibility concerns), and a 3-tier severity contract (`[blocker]` / `[concern]` / `[nit]`) requiring direct evidence for any `[blocker]`.
+- Extend `omv doctor` to report project-local watchdog priority files (and warn when exceeding 8192 bytes) and recommend moving review-only rules out of oversized `AGENTS.md` files.
+
 ## 1.13.1 · 2026-12-25
 
 - Redesign `README.md` and `README.zh-CN.md` with compact `shields.io` status badges (Release, CI, npm, PyPI, Go, Mistral Vibe `>=3.2.7`, MIT License), an upfront overview and Quick Start, structured agent/workflow/utility tables, and collapsible `<details>` sections while preserving the original project banner and all offline/PyPI link checks.

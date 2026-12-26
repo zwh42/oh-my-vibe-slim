@@ -96,7 +96,7 @@ PROJECT="$HOME/Projects/my-app"
 )
 ```
 
-- For an offline archive needing only `tar` and `gzip` (no `unzip`, zero glibc dependency, baseline x86-64 and ARM64), download `oh-my-vibe-slim-1.13.1-linux-offline.tar.gz` (or `-with-packs`) with its `.sha256`, extract with `tar -xzf`, and run `./install.sh install --project "$PROJECT"`.
+- For an offline archive needing only `tar` and `gzip` (no `unzip`, zero glibc dependency, baseline x86-64 and ARM64), download `oh-my-vibe-slim-1.14.0-linux-offline.tar.gz` (or `-with-packs`) with its `.sha256`, extract with `tar -xzf`, and run `./install.sh install --project "$PROJECT"`.
 - Print the offline guide or start the terminal wizard directly from the binary: `./omv-linux-amd64 guide en` or `./omv-linux-amd64 setup`.
 - If the project is on a `noexec` mount, use `--user` on an executable filesystem or add `--mode static` to install without the adaptive hook.
 - Linux releases are verified on native Ubuntu 24.04 x86-64 and ARM64 runners using isolated network namespaces and real Vibe CLI integration tests.
@@ -106,7 +106,7 @@ PROJECT="$HOME/Projects/my-app"
 <details>
 <summary><b>Offline ZIP (macOS / Windows / Linux) &amp; manual installation</b></summary>
 
-Download `oh-my-vibe-slim-1.13.1-offline.zip` and its `.sha256` from Releases (GitHub's auto-generated source archives omit the executables). Verify before extracting (`shasum -a 256 -c` on macOS, `sha256sum -c` on Linux, `Get-FileHash` on Windows):
+Download `oh-my-vibe-slim-1.14.0-offline.zip` and its `.sha256` from Releases (GitHub's auto-generated source archives omit the executables). Verify before extracting (`shasum -a 256 -c` on macOS, `sha256sum -c` on Linux, `Get-FileHash` on Windows):
 
 ```sh
 OMV="$PWD/bin/omv-darwin-arm64"
@@ -184,7 +184,10 @@ All roles inherit your active session model by default. You can work entirely in
 | **`omv-inspect`** (primary) | Read-only profile | Restricted review of files or patches (`vibe --agent omv-inspect`) |
 | **`explore`** (built-in) | Read-only | Codebase reconnaissance and evidence gathering |
 | **`omv:fixer`** (subagent) | Read / Edit / Write | Focused implementation under a single-writer contract |
-| **`omv:oracle`** (subagent) | Read-only | Architecture second opinions, risk counterexamples, and code review |
+| **`omv:oracle`** (subagent) | Read-only | Focused counterexample & code review (`<=3` read/grep calls, `[blocker]`/`[concern]`/`[nit]`, on-demand `WATCHDOG.md`) |
+
+> [!TIP]
+> **Review-only priorities (`WATCHDOG.md` / `.vibe/omv-watchdog.md`):** Place project-specific review invariants in `.vibe/omv-watchdog.md` or `WATCHDOG.md` to keep `AGENTS.md` lean. OMV loads it **only** on review turns and `omv:oracle` briefs (secret-redacted and head-tail clipped) — never on normal coding turns.
 
 ### Commands & Workflows
 

@@ -471,6 +471,12 @@ func turnBudget(t turn, p policy) string {
 	if role == "omv" && t.explicitSwarm() {
 		line += " OMV verified the leading /omv:swarm command for this turn only. Use it only with its supplied skill."
 	}
+	// Surface optional project-local review priorities only on review/oracle turns.
+	if t.isReviewTurn(role) {
+		if rel, _, _, ok := findWatchdog(t.CWD); ok {
+			line += fmt.Sprintf(" Review priorities: check %s (review-only; never load into coding turns).", rel)
+		}
+	}
 	// Early gentle nudge at 40% for <=256K models before hitting 50% step-down.
 	if (role == "omv" || role == "inspect") && pressurePhase(main, &used) == "narrow" {
 		line += " Keep tool outputs narrow (line ranges, single tests, --stat)."
@@ -490,6 +496,17 @@ func turnBudget(t turn, p policy) string {
 		}
 	}
 	return line
+}
+
+func (t turn) isReviewTurn(role string) bool {
+	if role == "oracle" || role == "inspect" {
+		return true
+	}
+	if role == "omv" && t.Parent == "" {
+		words := strings.Fields(t.Prompt)
+		return slices.Contains(words, "/omv:review") || strings.Contains(t.Prompt, `<skill_content name="omv:review"`)
+	}
+	return false
 }
 
 // Hooks only add model context. An unavailable hook must not block user work.
@@ -591,6 +608,18 @@ func spawnGuard(ev preToolEvent, p policy) (map[string]any, string, bool) {
 			contract += fmt.Sprintf(" (<=%d UTF-8 bytes)", p.TextBytes)
 		}
 		contract += ". Return paths, line numbers only from numbered output, exit status, blockers and gaps; do not dump raw logs. No nested delegation."
+		if cfg, ok := updated["config_name"].(string); ok && cfg == "omv:oracle" {
+			contract += " Oracle budget: <=3 focused read/grep calls unless verifying a concrete blocker. Tag material findings [blocker]/[concern]/[nit]; every [blocker] requires direct path:line or symbol evidence + trigger + impact. Never restate parent-seen errors or police scope/unrequested backwards compatibility."
+			if filepath.IsAbs(ev.CWD) && !strings.Contains(msg, watchdogContractTag) {
+				capBytes := watchdogDefaultExcerpt
+				if p.TextBytes > 0 && p.TextBytes/2 < capBytes {
+					capBytes = max(256, p.TextBytes/2)
+				}
+				if rel, excerpt, found := readWatchdogExcerpt(ev.CWD, capBytes); found {
+					contract += fmt.Sprintf("\n\n%s (%s)]\n%s", watchdogContractTag, rel, excerpt)
+				}
+			}
+		}
 		updated["message"] = msg + contract
 		changed = true
 	}

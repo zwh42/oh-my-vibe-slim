@@ -96,7 +96,7 @@ PROJECT="$HOME/Projects/my-app"
 )
 ```
 
-- 如环境仅有 `tar` 与 `gzip`（无需 `unzip`、静态链接无 glibc 依赖、支持标准 x86-64 与 ARM64），可下载 `oh-my-vibe-slim-1.13.1-linux-offline.tar.gz`（或扩展版 `-with-packs`）及 `.sha256`，解压后运行 `./install.sh install --project "$PROJECT"`。
+- 如环境仅有 `tar` 与 `gzip`（无需 `unzip`、静态链接无 glibc 依赖、支持标准 x86-64 与 ARM64），可下载 `oh-my-vibe-slim-1.14.0-linux-offline.tar.gz`（或扩展版 `-with-packs`）及 `.sha256`，解压后运行 `./install.sh install --project "$PROJECT"`。
 - 单文件可直接输出离线指南或启动向导：`./omv-linux-amd64 guide zh-CN` 或 `./omv-linux-amd64 setup --lang zh-CN`。
 - 若项目位于 `noexec` 分区，请改用 `--user` 安装到可执行分区，或加 `--mode static` 使用无钩子静态模式。
 - 核心版和扩展版均在原生 Ubuntu 24.04 x86-64 与 ARM64 环境通过隔离网络命名空间及真实 Vibe CLI 集成测试。
@@ -106,7 +106,7 @@ PROJECT="$HOME/Projects/my-app"
 <details>
 <summary><b>全平台离线 ZIP（macOS / Windows / Linux）与手动复制安装</b></summary>
 
-下载 `oh-my-vibe-slim-1.13.1-offline.zip` 及配套 `.sha256`（GitHub 自动生成的源码包不含安装器）。解压前校验哈希（macOS 用 `shasum -a 256 -c`，Linux 用 `sha256sum -c`，Windows 用 `Get-FileHash`）：
+下载 `oh-my-vibe-slim-1.14.0-offline.zip` 及配套 `.sha256`（GitHub 自动生成的源码包不含安装器）。解压前校验哈希（macOS 用 `shasum -a 256 -c`，Linux 用 `sha256sum -c`，Windows 用 `Get-FileHash`）：
 
 ```sh
 OMV="$PWD/bin/omv-darwin-arm64"
@@ -184,7 +184,10 @@ Skill-only 仅需单模型，不依赖插件、钩子、外部技能或子代理
 | **`omv-inspect`**（主代理） | 受限只读配置 | 审阅文件或补丁（`vibe --agent omv-inspect`） |
 | **`explore`**（内置） | 只读 | 代码库侦察与证据搜集 |
 | **`omv:fixer`**（子代理） | 读 / 编辑 / 写入 | 在单写入者约束下完成聚焦实现 |
-| **`omv:oracle`**（子代理） | 只读 | 架构复核、高风险反例检查与代码审查 |
+| **`omv:oracle`**（子代理） | 只读 | 高风险反例复核与代码审查（单次 `<=3` 次读工具预算、`[blocker]`/`[concern]`/`[nit]` 分级、按需读取 `WATCHDOG.md`） |
+
+> [!TIP]
+> **仅审查时加载的红线清单（`WATCHDOG.md` / `.vibe/omv-watchdog.md`）：** 把项目级审查红线放进 `.vibe/omv-watchdog.md` 或 `WATCHDOG.md`，避免膨胀 `AGENTS.md`。OMV **只在** `/omv:review`、`omv-inspect` 与 `omv:oracle` 简报中按需读取（脱敏并头尾截断），绝不占用日常编码轮次上下文。
 
 ### 命令与工作流
 

@@ -202,6 +202,7 @@ func reportDiscovery(out io.Writer, base string, user bool, prev *installation) 
 	}
 	reportSwitches(out, home, project)
 	checkAgentsMdSize(out, base, user)
+	checkWatchdogFile(out, base, user)
 }
 
 func checkAgentsMdSize(out io.Writer, base string, user bool) {
@@ -213,5 +214,20 @@ func checkAgentsMdSize(out io.Writer, base string, user bool) {
 	if err != nil || !info.Mode().IsRegular() || info.Size() <= 8192 {
 		return
 	}
-	fmt.Fprintf(out, "Tip: %s is %d bytes; Vibe injects AGENTS.md into subagents too. Keep hard rules short and move reference docs to skills/ or docs/.\n", path, info.Size())
+	fmt.Fprintf(out, "Tip: %s is %d bytes; Vibe injects AGENTS.md into subagents too. Keep hard rules short, move review-only priorities to WATCHDOG.md (or .vibe/omv-watchdog.md), and move reference docs to skills/ or docs/.\n", path, info.Size())
+}
+
+func checkWatchdogFile(out io.Writer, base string, user bool) {
+	if user {
+		return
+	}
+	rel, _, size, ok := findWatchdog(filepath.Dir(base))
+	if !ok {
+		return
+	}
+	if size > watchdogWarnSizeBytes {
+		fmt.Fprintf(out, "Warning: %s is %d bytes (>%d); keep review priorities concise because OMV clips excerpts injected into oracle briefs.\n", rel, size, watchdogWarnSizeBytes)
+		return
+	}
+	fmt.Fprintf(out, "Watchdog review priorities: %s (%d bytes, loaded on demand for review/oracle only).\n", rel, size)
 }

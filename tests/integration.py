@@ -316,6 +316,7 @@ max_context_length = 1048576
         VIBE_TOKEN_STORE="file",
     )
 
+    (project / "WATCHDOG.md").write_text("- Never bypass durable queue\n")
     manage("install", "--model", "oracle=review")
     manage("doctor")
 
@@ -547,6 +548,15 @@ args = {json.dumps(args)}
         writer and "[OMV spawn contract]" in str(writer[0][1])
         and reviewer and "[OMV spawn contract]" in str(reviewer[0][1]),
         "spawn-guard rewrites agents.spawn briefs inside run_typescript",
+    )
+    check(
+        "[OMV watchdog (WATCHDOG.md)]" in str(reviewer[0][1])
+        and "Never bypass durable queue" in str(reviewer[0][1])
+        and "Oracle budget: <=3" in str(reviewer[0][1])
+        and "[OMV watchdog" not in str(writer[0][1])
+        and "Oracle budget:" not in str(writer[0][1])
+        and "Review priorities: check WATCHDOG.md" not in user_context(parent[0]),
+        "WATCHDOG.md and oracle discipline inject only into oracle briefs, never fixer or coding parent",
     )
     check(
         writer and (project / "sample.txt").read_text() == "OMV_FIXTURE", "Fixer wrote sample.txt"

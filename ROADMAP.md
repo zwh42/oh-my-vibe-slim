@@ -1,5 +1,9 @@
 # Oh My Vibe Slim 路线图
 
+## 1.14.0 · 2026-12-26
+
+吸收 `oh-my-pi` Advisor / Watchdog 机制中适合离线单模型与 Mistral Vibe 宿主边界的四项高收益能力，同时明确跳过后台常驻异步旁观与强制双模型：新增项目级只读审查红线清单（`.vibe/omv-watchdog.md` / `WATCHDOG.md`，仅在 `/omv:review`、`omv-inspect` 与 `omv:oracle` 简报中脱敏截断按需注入，日常编码零字节开销）；在 `omv:oracle`、`omv-inspect`、`review` 与 `deepwork`（Plugin 与 Skill-only 共用）落地 2–3 次只读工具调用预算、反噪声铁律（不复述已知报错、不越权干涉范围或未要求的向后兼容）及 `[blocker]`/`[concern]`/`[nit]` 三级严重度与 `blocker` 强制直接举证门禁；`omv doctor` 同步体检项目 watchdog 清单并提示将审查规则从过长 `AGENTS.md` 剥离。详见[上游复查](docs/research/2026-12-26-references.md)与[发布审核](docs/research/vibe-review-1.14.0.md)。
+
 ## 1.13.0 · 2026-12-24
 
 已将 Vibe 配置中的 `auto_compact_threshold`、`max_output_tokens`、`agent_max_output_tokens`、`max_subagents` 和 `max_concurrent_subagents` 接入预算、并发上限、提前压缩提醒和动态溢写阈值；新增 `pre_tool` `spawn-guard` 钩子（守门 `agents.spawn` 简报且不强插 CLI 未开放的 `context` 字段）、只读确定性交接 `omv handoff`，以及双重显式开启的私有脱敏溢写与纯 Go 中英文 BM25 检索 `omv spill`。参考 [Oh My Pi](https://github.com/can1357/oh-my-pi) 和 [context-mode](https://github.com/mksglu/context-mode) 的公开架构思路独立实现，不引入 ELv2 源码或 Node/SQLite 依赖。已在真实 Vibe 3.2.7 与 3.2.9 上验证，详见[宿主审核](docs/research/vibe-review-1.13.0.md)。
